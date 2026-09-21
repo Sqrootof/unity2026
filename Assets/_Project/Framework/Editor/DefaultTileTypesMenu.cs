@@ -26,10 +26,12 @@ namespace Sokoban3D.Framework.EditorTools
             Create("spawn", "出生点(Spawn)", "mechanism", new Color(0.25f, 0.55f, 0.90f), 0.12f, false, 2, "marker");
             Create("button", "解锁按钮(Button)", "mechanism", new Color(0.90f, 0.35f, 0.35f), 0.20f, false, 3, "marker");
             Create("unlock_wall", "可解锁墙(LockWall)", "mechanism", new Color(0.90f, 0.55f, 0.20f), 1.00f, false, 4, "marker");
+            Create("slope_box", "坡度箱(SlopeBox)", "mechanism", new Color(0.85f, 0.70f, 0.30f), 1.00f, true, 5, "object");
 
-            // 清理旧的 floor/wall 定义
+            // 清理旧的 floor/wall 定义（坡不是材质，早前误建的 slope 定义也一并清掉）
             DeleteIfExists("TileType_floor.asset");
             DeleteIfExists("TileType_wall.asset");
+            DeleteIfExists("TileType_slope.asset");
 
             var regPath = Dir + "/TileRegistry.asset";
             var reg = AssetDatabase.LoadAssetAtPath<TileTypeRegistry>(regPath);

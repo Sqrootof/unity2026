@@ -1,0 +1,389 @@
+{
+    "id": "4-2",
+    "name": "线性RPG",
+    "hint": "",
+    "schemaVersion": 1,
+    "size": {
+        "x": 6,
+        "y": 2,
+        "z": 8
+    },
+    "baseHeight": 1,
+    "baseMaterial": "gray_light",
+    "terrain": [
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 3,
+                "y": 2,
+                "z": 2
+            },
+            "slope": true,
+            "dir": 1
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 3,
+                "y": 3,
+                "z": 3
+            },
+            "slope": true,
+            "dir": 1
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 3,
+                "y": 4,
+                "z": 4
+            },
+            "slope": true,
+            "dir": 1
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 4,
+                "y": 4,
+                "z": 4
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 3,
+                "y": 4,
+                "z": 5
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 4,
+                "y": 4,
+                "z": 5
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 4,
+                "y": 4,
+                "z": 6
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 3,
+                "y": 4,
+                "z": 6
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 2,
+                "y": 2,
+                "z": 3
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 4,
+                "y": 3,
+                "z": 3
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 1,
+                "y": 3,
+                "z": 3
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 1,
+                "y": 1,
+                "z": 5
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 1,
+                "y": 1,
+                "z": 4
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 0,
+                "y": 0,
+                "z": 2
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 0,
+                "y": 0,
+                "z": 1
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 1,
+                "y": 0,
+                "z": 2
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 1,
+                "y": 0,
+                "z": 1
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 1,
+                "y": 0,
+                "z": 0
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 3,
+                "y": 0,
+                "z": 7
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 4,
+                "y": 0,
+                "z": 7
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 5,
+                "y": 0,
+                "z": 7
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 5,
+                "y": 0,
+                "z": 6
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 5,
+                "y": 0,
+                "z": 5
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 5,
+                "y": 0,
+                "z": 4
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 5,
+                "y": 0,
+                "z": 3
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 1,
+                "y": 1,
+                "z": 6
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 0,
+                "y": 0,
+                "z": 7
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 0,
+                "y": 1,
+                "z": 6
+            },
+            "slope": true,
+            "dir": 1
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 2,
+                "y": 1,
+                "z": 4
+            },
+            "slope": true,
+            "dir": 3
+        }
+    ],
+    "objects": [
+        {
+            "type": "box",
+            "pos": {
+                "x": 3,
+                "y": 5,
+                "z": 5
+            },
+            "dir": 0
+        },
+        {
+            "type": "slope_box",
+            "pos": {
+                "x": 2,
+                "y": 1,
+                "z": 1
+            },
+            "dir": 3
+        },
+        {
+            "type": "slope_box",
+            "pos": {
+                "x": 4,
+                "y": 1,
+                "z": 1
+            },
+            "dir": 0
+        },
+        {
+            "type": "box",
+            "pos": {
+                "x": 1,
+                "y": 2,
+                "z": 5
+            },
+            "dir": 0
+        }
+    ],
+    "markers": [
+        {
+            "type": "spawn",
+            "pos": {
+                "x": 2,
+                "y": 1,
+                "z": 2
+            },
+            "player": 1,
+            "color": "",
+            "height": 1
+        },
+        {
+            "type": "target",
+            "pos": {
+                "x": 2,
+                "y": 3,
+                "z": 3
+            },
+            "player": -1,
+            "color": "",
+            "height": 1
+        },
+        {
+            "type": "target",
+            "pos": {
+                "x": 2,
+                "y": 1,
+                "z": 5
+            },
+            "player": -1,
+            "color": "",
+            "height": 1
+        }
+    ],
+    "links": []
+}

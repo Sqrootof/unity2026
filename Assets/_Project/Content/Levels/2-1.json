@@ -1,6 +1,7 @@
 {
     "id": "2-1",
-    "name": "按钮与门",
+    "name": "颜色门",
+    "hint": "踩住按钮使同色柱子消失",
     "schemaVersion": 1,
     "size": {
         "x": 5,
@@ -139,7 +140,7 @@
                 "y": 1,
                 "z": 1
             },
-            "player": 0,
+            "player": 1,
             "color": "",
             "height": 1
         }

@@ -1,6 +1,7 @@
 {
     "id": "1-2",
-    "name": "三箱入门",
+    "name": "三箱戏法",
+    "hint": "",
     "schemaVersion": 1,
     "size": {
         "x": 5,
@@ -17,6 +18,7 @@
                 "y": 0,
                 "z": 0
             },
+            "slope": false,
             "dir": 0
         },
         {
@@ -26,6 +28,7 @@
                 "y": 0,
                 "z": 1
             },
+            "slope": false,
             "dir": 0
         },
         {
@@ -35,6 +38,7 @@
                 "y": 0,
                 "z": 2
             },
+            "slope": false,
             "dir": 0
         },
         {
@@ -44,6 +48,7 @@
                 "y": 0,
                 "z": 0
             },
+            "slope": false,
             "dir": 0
         },
         {
@@ -53,6 +58,7 @@
                 "y": 0,
                 "z": 0
             },
+            "slope": false,
             "dir": 0
         },
         {
@@ -62,6 +68,7 @@
                 "y": 0,
                 "z": 4
             },
+            "slope": false,
             "dir": 0
         },
         {
@@ -71,6 +78,7 @@
                 "y": 0,
                 "z": 4
             },
+            "slope": false,
             "dir": 0
         }
     ],
@@ -111,7 +119,7 @@
                 "y": 1,
                 "z": 3
             },
-            "player": 0,
+            "player": 1,
             "color": "",
             "height": 1
         },

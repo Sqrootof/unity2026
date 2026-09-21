@@ -14,11 +14,13 @@ namespace Sokoban3D.Framework
         public float cellSize = 1f;
         public int chunkSize = 16;
         public float blockScale = 0.94f;   // 地形 / 墙
-        public float objectScale = 0.8f;   // 箱子等物件
+        public float objectSize = 0.7f;    // 物件（箱子）：正方体边长；浮在 1×1×1 格正中心
         public float markerScale = 0.87f;  // 出生点 / 抵达点等标记
         public bool flatColors = false;     // 预览用：无光照纯色
+        public bool hideSpawnMarker = false; // 主菜单：不画出生点底座（关卡内正常画）
 
         public GridModel Model { get; private set; }
+        public LevelData Data { get; private set; }
         public Transform Root { get; private set; }
         public readonly List<BoxView> BoxViews = new List<BoxView>();
 
@@ -35,6 +37,8 @@ namespace Sokoban3D.Framework
             public int z;
             public int top;
             public string type;
+            public bool slope;   // 顶部 1 格削成斜面
+            public int dir;      // 仅坡用：坡朝向 0=+X 1=+Z 2=-X 3=-Z
         }
 
         public Vector3 CellToWorld(Int3 p)
@@ -56,6 +60,7 @@ namespace Sokoban3D.Framework
         {
             Clear();
 
+            Data = data;
             Model = new GridModel(data);
 
             Root = new GameObject("LevelRoot").transform;
@@ -68,8 +73,10 @@ namespace Sokoban3D.Framework
             {
                 if (m.type == "button") SpawnButton(m);
                 else if (m.type == "unlock_wall") SpawnLockWall(m);
+                // 主菜单不画出生的底座（但角色照常生成）
+                else if (m.type == "spawn" && hideSpawnMarker) { }
                 // 出生点 / 抵达点：高度取模型实时地形高，避免数据里过期的 y
-                else SpawnStatic(m.type, new Int3(m.pos.x, Model.TerrainHeightAt(m.pos.x, m.pos.z), m.pos.z));
+                else SpawnStatic(m, new Int3(m.pos.x, Model.TerrainHeightAt(m.pos.x, m.pos.z), m.pos.z));
             }
             RefreshLocks(Model);
 
@@ -77,10 +84,12 @@ namespace Sokoban3D.Framework
             {
                 var o = data.objects[i];
                 var def = registry != null ? registry.Get(o.type) : null;
-                var go = CreateVisual(def, o.type, o.pos);
+                bool slopeBox = o.type == "slope_box";
+                var go = CreateVisual(def, o.type, o.pos, o.dir);
 
                 var view = go.AddComponent<BoxView>();
-                view.Init(Model.Boxes[i], cellSize, PlaceholderLift(def));
+                // 坡度箱："贴地、高 1 格"的楔形，不浮起来
+                view.Init(Model.Boxes[i], cellSize, slopeBox ? Vector3.zero : PlaceholderLift(def));
                 BoxViews.Add(view);
             }
         }
@@ -138,7 +147,7 @@ namespace Sokoban3D.Framework
                     if (explicitSet.TryGetValue(Key(x, z), out e))
                     {
                         if (e.type == "void") continue; // 挖空的格子不生成
-                        col = new Col { x = x, z = z, top = e.pos.y, type = e.type };
+                        col = new Col { x = x, z = z, top = e.pos.y, type = e.type, slope = e.slope, dir = e.dir };
                     }
                     else
                     {
@@ -180,23 +189,35 @@ namespace Sokoban3D.Framework
 
         void BuildTypeMesh(string typeId, List<Col> cols)
         {
-            var combines = new CombineInstance[cols.Count];
+            // 每"层"单独一个立方体（长宽高统一 = cellSize * blockScale）：层与层之间留缝，高度一眼可数。
+            var combines = new List<CombineInstance>();
+
             for (int i = 0; i < cols.Count; i++)
             {
                 var c = cols[i];
-                float h = (c.top + 1) * cellSize;
-                combines[i] = new CombineInstance
+
+                if (c.slope)
                 {
-                    mesh = CubeMesh(),
-                    transform = Matrix4x4.TRS(
-                        new Vector3(c.x * cellSize, h * 0.5f, c.z * cellSize),
-                        Quaternion.identity,
-                        new Vector3(cellSize * blockScale, h, cellSize * blockScale))
-                };
+                    // 坡 = 下方 top 个立方体 + 顶部 1 格楔形
+                    for (int k = 0; k < c.top; k++) AddBlockCube(combines, c.x, k, c.z);
+
+                    combines.Add(new CombineInstance
+                    {
+                        mesh = SlopeMesh(),
+                        transform = Matrix4x4.TRS(
+                            new Vector3(c.x * cellSize, (c.top + (1f - blockScale) * 0.5f) * cellSize, c.z * cellSize),
+                            Quaternion.Euler(0f, SlopeDir.Yaw(c.dir), 0f),
+                            new Vector3(cellSize * blockScale, cellSize * blockScale, cellSize * blockScale))
+                    });
+                    continue;
+                }
+
+                int levels = c.top + 1;   // 柱高 = 层数（每层一个立方体）
+                for (int k = 0; k < levels; k++) AddBlockCube(combines, c.x, k, c.z);
             }
 
             var mesh = new Mesh();
-            mesh.CombineMeshes(combines, true, true);
+            mesh.CombineMeshes(combines.ToArray(), true, true);
             mesh.RecalculateBounds();
             _tempMeshes.Add(mesh);
 
@@ -204,6 +225,20 @@ namespace Sokoban3D.Framework
             go.transform.SetParent(Root, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = MaterialFor(typeId);
+            go.AddComponent<MeshCollider>().sharedMesh = mesh;   // 供点击射线判定
+        }
+
+        // 加一个"层"立方体（第 level 层，0 起）：长宽高都用 cellSize * blockScale → 立方体 + 层间留缝
+        void AddBlockCube(List<CombineInstance> list, int x, int level, int z)
+        {
+            list.Add(new CombineInstance
+            {
+                mesh = CubeMesh(),
+                transform = Matrix4x4.TRS(
+                    new Vector3(x * cellSize, (level + 0.5f) * cellSize, z * cellSize),
+                    Quaternion.identity,
+                    new Vector3(cellSize * blockScale, cellSize * blockScale, cellSize * blockScale))
+            });
         }
 
         static long Key(int x, int z)
@@ -234,6 +269,58 @@ namespace Sokoban3D.Framework
             return mat;
         }
 
+        // 单位坡块（本地：+X = 上坡前进方向，y 0~1，footprint 1×1 居中）：
+        // 底面 100%，顶面沿 +X 只保留 25%（直角梯形棱柱）
+        static Mesh _slopeMesh;
+
+        static Mesh SlopeMesh()
+        {
+            if (_slopeMesh != null) return _slopeMesh;
+
+            const float h = 0.5f;
+            const float topBack = 0.25f;   // 顶面靠 +X 的 25% 平顶
+
+            var c = new Vector3[]
+            {
+                new Vector3(-h, 0f, -h),   // 0
+                new Vector3( h, 0f, -h),   // 1
+                new Vector3( h, 0f,  h),   // 2
+                new Vector3(-h, 0f,  h),   // 3
+                new Vector3( h, 1f, -h),   // 4
+                new Vector3( h, 1f,  h),   // 5
+                new Vector3(topBack, 1f, -h),   // 6
+                new Vector3(topBack, 1f,  h)    // 7
+            };
+
+            // 每个三角形独立顶点 → 法线按面计算（硬边），否则共享顶点会把法线平均掉、看起来像糊了一层
+            var tri = new int[]
+            {
+                0, 2, 3,   0, 1, 2,     // 底
+                4, 6, 7,   4, 7, 5,     // 顶
+                0, 7, 6,   0, 3, 7,     // 坡面
+                1, 4, 5,   1, 5, 2,     // +X 侧立面
+                0, 4, 1,   0, 6, 4,     // -Z 侧梯形
+                3, 2, 5,   3, 5, 7      // +Z 侧梯形
+            };
+
+            var verts = new Vector3[tri.Length];
+            var idx = new int[tri.Length];
+            for (int i = 0; i < tri.Length; i++)
+            {
+                verts[i] = c[tri[i]];
+                idx[i] = i;
+            }
+
+            var mesh = new Mesh();
+            mesh.name = "SlopeWedge";
+            mesh.vertices = verts;
+            mesh.triangles = idx;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            _slopeMesh = mesh;
+            return _slopeMesh;
+        }
+
         static Mesh CubeMesh()
         {
             if (_cubeMesh != null) return _cubeMesh;
@@ -248,37 +335,101 @@ namespace Sokoban3D.Framework
 
         // ---------- 标记 / 物件 ----------
 
-        void SpawnStatic(string typeId, Int3 pos)
+        // 静态标记（出生点 / 抵达点）：
+        //   spawn  → 按出生点编号（player）取 SpawnColors 上色
+        //   target → 游玩态用"空心方框"；color 非空时取 MechanismColors 上色（主菜单入口按进度变色）
+        void SpawnStatic(MarkerEntry m, Int3 pos)
         {
-            var def = registry != null ? registry.Get(typeId) : null;
-            CreateVisual(def, typeId, pos);
+            var def = registry != null ? registry.Get(m.type) : null;
+
+            var go = m.type == "target" ? CreateTargetFrame(def, pos) : CreateVisual(def, m.type, pos);
+            if (go == null) return;
+
+            Material mat = null;
+            if (m.type == "spawn" && m.player > 0) mat = ColorMat(SpawnColors.Get(m.player));
+            else if (!string.IsNullOrEmpty(m.color)) mat = ColorMat(MechanismColors.Get(m.color));
+            if (mat == null) return;
+
+            var rends = go.GetComponentsInChildren<Renderer>();
+            for (int i = 0; i < rends.Length; i++) rends[i].sharedMaterial = mat;
         }
 
-        GameObject CreateVisual(TileTypeDefinition def, string typeId, Int3 pos)
+        // 抵达点（游玩态）：空心方框 —— 4 根细条围一圈、中间挖空；高度与原来的薄板一致
+        GameObject CreateTargetFrame(TileTypeDefinition def, Int3 pos)
+        {
+            float cs = cellSize;
+            float outer = cs * markerScale;
+            float hh = cs * (def != null ? Mathf.Max(0.05f, def.placeholderHeight) : 0.12f);
+            float t = Mathf.Max(0.08f * cs, hh);              // 条宽
+
+            var root = new GameObject("target " + pos);
+            root.transform.SetParent(Root, false);
+            root.transform.localPosition = CellToWorld(pos) + PlaceholderLift(def);
+
+            float mid = (outer - t) * 0.5f;
+            float side = outer - t * 2f;
+            AddBar(root.transform, new Vector3(0f, 0f, mid), new Vector3(outer, hh, t));
+            AddBar(root.transform, new Vector3(0f, 0f, -mid), new Vector3(outer, hh, t));
+            AddBar(root.transform, new Vector3(mid, 0f, 0f), new Vector3(t, hh, side));
+            AddBar(root.transform, new Vector3(-mid, 0f, 0f), new Vector3(t, hh, side));
+            return root;
+        }
+
+        void AddBar(Transform parent, Vector3 localPos, Vector3 size)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = "bar";
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = size;
+
+            var r = go.GetComponent<Renderer>();
+            if (r != null) r.sharedMaterial = MaterialFor("target");
+        }
+
+        GameObject CreateVisual(TileTypeDefinition def, string typeId, Int3 pos, int dir = 0)
         {
             GameObject go;
+            bool slopeBox = typeId == "slope_box" && (def == null || def.prefab == null);
+
             if (def != null && def.prefab != null)
             {
                 go = Instantiate(def.prefab, Root);
+            }
+            else if (slopeBox)
+            {
+                // 坡度箱：楔形（同坡的削法），底面 0.7、高度 1 格、贴地；朝向决定坡面在哪一侧
+                var mesh = SlopeMesh();
+                go = new GameObject("slope_box " + pos);
+                go.transform.SetParent(Root, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = MaterialFor(typeId);
+                go.AddComponent<MeshCollider>().sharedMesh = mesh;   // 点击射线
+                go.transform.localScale = new Vector3(cellSize * objectSize, cellSize, cellSize * objectSize);
+                go.transform.localRotation = Quaternion.Euler(0f, SlopeDir.Yaw(dir), 0f);
+                go.transform.localPosition = CellToWorld(pos);
+                return go;
             }
             else
             {
                 go = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 go.transform.SetParent(Root, false);
 
-                float h = def != null ? Mathf.Max(0.05f, def.placeholderHeight) : 1f;
-                float hs = def != null && def.category == "marker" ? markerScale : objectScale;
-                go.transform.localScale = new Vector3(cellSize * hs, cellSize * h, cellSize * hs);
+                bool isMarker = def != null && def.storeKind == "marker";
+                if (isMarker)
+                {
+                    float h = def != null ? Mathf.Max(0.05f, def.placeholderHeight) : 1f;
+                    go.transform.localScale = new Vector3(cellSize * markerScale, cellSize * h, cellSize * markerScale);
+                }
+                else
+                {
+                    // 物件（箱子）：边长 objectSize 的正方体，浮在 1×1×1 格正中央
+                    go.transform.localScale = new Vector3(cellSize * objectSize, cellSize * objectSize, cellSize * objectSize);
+                }
 
                 var rend = go.GetComponent<Renderer>();
                 if (rend != null) rend.sharedMaterial = MaterialFor(typeId);
-
-                var col = go.GetComponent<Collider>();
-                if (col != null)
-                {
-                    if (Application.isPlaying) Destroy(col);
-                    else DestroyImmediate(col);
-                }
+                // 保留自带 Collider：点击射线要按可视碰撞体判定
             }
 
             go.name = typeId + " " + pos;
@@ -298,7 +449,6 @@ namespace Sokoban3D.Framework
             go.transform.localPosition = new Vector3(m.pos.x * cellSize, y, m.pos.z * cellSize);
             var r = go.GetComponent<Renderer>();
             if (r != null) r.sharedMaterial = ColorMat(MechanismColors.Get(m.color));
-            RemoveCollider(go);
         }
 
         // 可解锁墙：圆柱（直径 0.9，高 = 配置高度），叠在地形之上
@@ -318,7 +468,6 @@ namespace Sokoban3D.Framework
 
             var r = go.GetComponent<Renderer>();
             if (r != null) r.sharedMaterial = ColorMat(MechanismColors.Get(m.color));
-            RemoveCollider(go);
 
             _lockViews.Add(new LockView { color = m.color, x = m.pos.x, z = m.pos.z, go = go });
         }
@@ -335,6 +484,12 @@ namespace Sokoban3D.Framework
             }
         }
 
+        // 供外部（如角色）取一个纯色材质，避免用到 Unity 内置默认材质（打包可能被剥离）
+        public Material SolidMaterial(Color c)
+        {
+            return ColorMat(c);
+        }
+
         Material ColorMat(Color c)
         {
             Material mat;
@@ -348,17 +503,15 @@ namespace Sokoban3D.Framework
             return mat;
         }
 
-        void RemoveCollider(GameObject go)
-        {
-            var col = go.GetComponent<Collider>();
-            if (col == null) return;
-            if (Application.isPlaying) Destroy(col);
-            else DestroyImmediate(col);
-        }
-
         Vector3 PlaceholderLift(TileTypeDefinition def)
         {
             if (def != null && def.prefab != null) return Vector3.zero;
+
+            // 物件（箱子）：抬到 1×1×1 格正中心（底距下方棱柱 0.5 - 边长/2）
+            if (def != null && def.storeKind != "marker")
+                return new Vector3(0f, cellSize * 0.5f, 0f);
+
+            // 标记：薄板按自身高度抬一半
             float h = def != null ? Mathf.Max(0.05f, def.placeholderHeight) : 1f;
             return new Vector3(0f, cellSize * h * 0.5f, 0f);
         }

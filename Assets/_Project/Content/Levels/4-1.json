@@ -1,0 +1,81 @@
+{
+    "id": "4-1",
+    "name": "三次元",
+    "hint": "通过上坡爬高",
+    "schemaVersion": 1,
+    "size": {
+        "x": 3,
+        "y": 2,
+        "z": 3
+    },
+    "baseHeight": 1,
+    "baseMaterial": "gray_light",
+    "terrain": [
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 1,
+                "y": 1,
+                "z": 1
+            },
+            "slope": true,
+            "dir": 0
+        }
+    ],
+    "objects": [
+        {
+            "type": "box",
+            "pos": {
+                "x": 1,
+                "y": 1,
+                "z": 0
+            },
+            "dir": 0
+        },
+        {
+            "type": "box",
+            "pos": {
+                "x": 2,
+                "y": 1,
+                "z": 1
+            },
+            "dir": 0
+        }
+    ],
+    "markers": [
+        {
+            "type": "spawn",
+            "pos": {
+                "x": 0,
+                "y": 1,
+                "z": 1
+            },
+            "player": 1,
+            "color": "",
+            "height": 1
+        },
+        {
+            "type": "target",
+            "pos": {
+                "x": 2,
+                "y": 1,
+                "z": 2
+            },
+            "player": -1,
+            "color": "",
+            "height": 1
+        },
+        {
+            "type": "target",
+            "pos": {
+                "x": 0,
+                "y": 1,
+                "z": 0
+            },
+            "player": -1,
+            "color": "",
+            "height": 1
+        }
+    ],
+    "links": []
+}

@@ -14,10 +14,8 @@ namespace Sokoban3D.Framework
         Renderer _rend;
         Material _inst;
         Color _baseColor;
-        bool _dead;
         bool _onTarget;
 
-        static readonly Color DeadColor = new Color(0.45f, 0.45f, 0.45f);
         static readonly Color OnTargetColor = new Color(1f, 0.80f, 0.75f); // 水蜜桃浅红（低饱和）
 
         public void Init(BoxState state, float cellSize, Vector3 lift)
@@ -34,16 +32,15 @@ namespace Sokoban3D.Framework
             if (_rend != null && _rend.sharedMaterial != null) _baseColor = _rend.sharedMaterial.color;
         }
 
-        // dead = 死格变灰；onTarget = 站在抵达点上变浅水蜜桃红（优先）
-        public void SetHints(bool dead, bool onTarget)
+        // onTarget = 站在抵达点上 → 浅水蜜桃红
+        public void SetOnTarget(bool onTarget)
         {
-            if (_dead == dead && _onTarget == onTarget) return;
-            _dead = dead;
+            if (_onTarget == onTarget) return;
             _onTarget = onTarget;
 
             if (_rend == null || _rend.sharedMaterial == null) return;
 
-            Color c = onTarget ? OnTargetColor : (dead ? DeadColor : _baseColor);
+            Color c = onTarget ? OnTargetColor : _baseColor;
 
             if (c == _baseColor)
             {

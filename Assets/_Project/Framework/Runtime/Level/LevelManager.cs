@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 
 // 关卡总控：搭关卡、生成玩家、处理输入与规则、判胜、撤销、重置。
@@ -15,12 +16,82 @@ namespace Sokoban3D.Framework
         public Transform cameraTransform;
         public CameraController cameraController;
         public LevelCatalog catalog;
-
+        public bool buildMenuOnStart = true;   // 启动先进主菜单（菜单本身也是一个推箱子场景）
         public GridModel Model { get; private set; }
         public int Steps { get; private set; }
-        public int Pushes { get; private set; }
+        // 只用"步数"一个指标（只有 WASD 四个操作）→ 推数相关逻辑全部注释
+        // public int Pushes { get; private set; }
         public bool IsSolved { get { return _solved; } }
         public int LevelIndex { get { return _levelIndex; } }
+        public bool IsMenu { get; private set; }
+        public int MenuLevelCount { get; private set; }
+        public Int3 PlayerCell { get { return _playerCell; } }
+        public bool CanUndo { get { return _history.Count > 0; } }
+        public string CurrentLevelTitle { get { return builder != null && builder.Data != null ? builder.Data.name : ""; } }
+
+        public int TargetTotal
+        {
+            get
+            {
+                if (Model == null) return 0;
+                int n = 0;
+                for (int i = 0; i < Model.Markers.Count; i++)
+                {
+                    if (Model.Markers[i].type == "target") n++;
+                }
+                return n;
+            }
+        }
+
+        public int TargetsDone
+        {
+            get
+            {
+                if (Model == null) return 0;
+                int n = 0;
+                for (int i = 0; i < Model.Markers.Count; i++)
+                {
+                    var m = Model.Markers[i];
+                    if (m.type == "target" && Model.HasGroundedBoxAt(m.pos.x, m.pos.z)) n++;
+                }
+                return n;
+            }
+        }
+
+        public bool IsOrthographic { get { return cameraController != null && cameraController.orthographic; } }
+
+        // ---- 评分逻辑已注释：求解只在编辑器里用，运行时不再算最优步数 ----
+        // int _optSteps = -1;
+        // public bool HasOptimal { get { return _optSteps >= 0; } }
+        // public int OptimalSteps { get { return _optSteps; } }
+
+        public void ToggleProjection()
+        {
+            if (cameraController != null) cameraController.ToggleProjection();
+        }
+
+        public void ResetCameraView()
+        {
+            if (cameraController != null) cameraController.ResetView();
+        }
+
+        // 通关时算一次最优步数——已注释（求解只保留在编辑器）
+        // void ComputeOptimal()
+        // {
+        //     if (_optSteps >= 0 || IsMenu || builder == null || builder.Data == null) return;
+        //     int s;
+        //     var r = LevelSolver.Solve(builder.Data, 2000000, out s, out _);
+        //     if (r == SolveResult.Solved) _optSteps = s;
+        // }
+
+        public void QuitGame()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
         public bool HasNextLevel { get { return catalog != null && _levelIndex + 1 < catalog.Count; } }
         public string CurrentLevelName { get { return builder != null && builder.levelFile != null ? builder.levelFile.name : "?"; } }
         public float CellSize { get { return builder != null ? builder.cellSize : 1f; } }
@@ -30,12 +101,23 @@ namespace Sokoban3D.Framework
             return builder != null ? builder.CellToWorld(p) : Vector3.zero;
         }
 
-        // 每一步的状态快照，用于逐步撤销
+        // 每一步的状态快照，用于逐步撤销（多角色：所有角色位置）
         class Snapshot
         {
-            public Int3 player;
+            public readonly List<Int3> players = new List<Int3>();
             public bool solved;
+            public int steps;
+            // public int pushes;   // 推数已弃用
             public readonly List<Int3> boxes = new List<Int3>();
+        }
+
+        // 一个角色（来自某个出生点编号）
+        class Character
+        {
+            public int index;      // 出生点编号 1..N
+            public Int3 cell;      // 脚下格
+            public GridMover mover;
+            public Transform tr;
         }
 
         readonly List<BoxView> _boxViews = new List<BoxView>();
@@ -44,9 +126,21 @@ namespace Sokoban3D.Framework
         readonly Queue<Int3> _reachQueue = new Queue<Int3>();
         readonly List<Int3> _reachResult = new List<Int3>();
         static readonly Int3[] Dirs = { new Int3(1, 0, 0), new Int3(-1, 0, 0), new Int3(0, 0, 1), new Int3(0, 0, -1) };
-        Int3 _playerCell;
-        GridMover _playerMover;
-        Transform _playerTransform;
+
+        readonly List<Character> _chars = new List<Character>();
+        int _active;   // _chars 里的下标
+
+        Character Act { get { return (_active >= 0 && _active < _chars.Count) ? _chars[_active] : null; } }
+
+        // 以下三个继续沿用旧名，指"当前操控角色"，把改动面压到最小
+        Int3 _playerCell
+        {
+            get { return Act != null ? Act.cell : default(Int3); }
+            set { if (Act != null) Act.cell = value; }
+        }
+        GridMover _playerMover { get { return Act != null ? Act.mover : null; } }
+        Transform _playerTransform { get { return Act != null ? Act.tr : null; } }
+
         int _levelIndex;
         Int3 _heldDir;
         float _holdTime;
@@ -59,15 +153,45 @@ namespace Sokoban3D.Framework
         readonly Queue<Int3> _pathQueue = new Queue<Int3>();
         int _pathIndex;
         bool _autoWalking;
+        Int3 _walkGoal;
+        readonly HashSet<int> _wasOnTarget = new HashSet<int>();
+        readonly List<Int3> _actorBuf = new List<Int3>();
+
+        // 主菜单双击进入：第一次点的是入口 → 记下关卡序号，短时间内再点一下直接进入
+        int _pendingMenuLevel = -1;
+        float _pendingMenuTime;
+        const float DoubleClickTime = 0.3f;
+        // 点击反馈标记（× 不可达 / ◎ 可达）：出现后 1s 上浮 1 格并渐隐
+        class FloatMark
+        {
+            public TextMeshPro text;
+            public Vector3 basePos;
+            public float start;
+        }
+        FloatMark _failMark;
+        FloatMark _okMark;
+        const float ClickFailDuration = 1f;   // 出现后 1s
+        const float ClickFailRise = 2f;       // 上浮 2 格（仍在 1s 内走完）
 
         void Start()
         {
+            SaveSystem.Load();   // 开游戏读一次存档（进内存缓存）
+
             if (GetComponent<LevelHud>() == null) gameObject.AddComponent<LevelHud>();
             if (GetComponent<ReachHighlighter>() == null) gameObject.AddComponent<ReachHighlighter>();
+            if (GetComponent<Sfx>() == null) gameObject.AddComponent<Sfx>();         // 音效接口（场景里已有则用它的）
+            if (GetComponent<HintView>() == null) gameObject.AddComponent<HintView>(); // 关卡提示（世界空间文字）
             if (builder == null) builder = GetComponent<LevelBuilder>();
             if (cameraController == null && Camera.main != null) cameraController = Camera.main.GetComponent<CameraController>();
             if (cameraController != null) cameraTransform = cameraController.transform;
             else if (cameraTransform == null && Camera.main != null) cameraTransform = Camera.main.transform;
+
+            // 有目录 → 先进主菜单；否则退回直接加载第一关
+            if (buildMenuOnStart && catalog != null && catalog.Count > 0)
+            {
+                BuildMenu();
+                return;
+            }
 
             if (catalog != null && catalog.Count > 0)
             {
@@ -94,10 +218,60 @@ namespace Sokoban3D.Framework
         public void LoadLevel(int index)
         {
             if (catalog == null || catalog.Count == 0) return;
+            Sfx.Play(SfxId.EnterLevel);
             _levelIndex = Mathf.Clamp(index, 0, catalog.Count - 1);
             ApplyLevelFile();
             Build();
             LogLevel();
+        }
+
+        // 主菜单场景：宽 = 关卡数 + 1，z=2。
+        // 最左列(x=0)只有出生点；从第 1 列起，上排(z=1)从左到右是第 1 关 ~ 第 n 关的入口。
+        public void BuildMenu() { BuildMenu(-1); }
+
+        // focusLevelIndex >= 0 → 出生在该关入口的下方一格（从关卡返回时用）；否则出生在最左列
+        public void BuildMenu(int focusLevelIndex)
+        {
+            if (builder == null) builder = GetComponent<LevelBuilder>();
+            if (builder == null || catalog == null || catalog.Count == 0) return;
+
+            int n = catalog.Count;
+            var data = new LevelData();
+            data.id = "menu";
+            data.name = "主菜单";
+            // 最左列(出生) + 各关入口列 + 最右空列 → 两端对称留白
+            data.size = new Int3(n + 2, 3, 2);
+            data.baseHeight = 1;
+            data.baseMaterial = "gray_dark";   // 主菜单底面用深灰
+
+            int spawnCol = 0;
+            if (focusLevelIndex >= 0 && focusLevelIndex < n) spawnCol = focusLevelIndex + 1;   // 该关入口列
+            data.markers.Add(new MarkerEntry { type = "spawn", pos = new Int3(spawnCol, 1, 0), player = 1 });
+
+            for (int i = 0; i < n; i++)
+            {
+                // 入口在第 i+1 列（最左列留给出生点）；按存档上色：默认绿 / 已通关橙
+                // （原来的"完美=黄"依赖评分，已注释）
+                var asset = catalog.Get(i);
+                string id = asset != null ? asset.name : "";
+                string color = "";
+                if (SaveSystem.IsCleared(id)) color = "2";
+
+                data.markers.Add(new MarkerEntry { type = "target", pos = new Int3(i + 1, 1, 1), color = color });
+            }
+
+            MenuLevelCount = n;
+            IsMenu = true;          // 先置位：SpawnPlayer 要据此决定加不加光标检测盒
+            builder.hideSpawnMarker = true;   // 主菜单不画出生点底座
+            BuildFromData(data);
+
+            Debug.Log("[LevelManager] 主菜单：共 " + n + " 个入口，走到上排入口格按 F 进入对应关卡");
+        }
+
+        // 从关卡返回主菜单：出生在刚玩那关入口的下方一格
+        public void ReturnToMenu()
+        {
+            BuildMenu(_levelIndex);
         }
 
         public void NextLevel()
@@ -142,7 +316,27 @@ namespace Sokoban3D.Framework
                 return;
             }
 
+            IsMenu = false;
+            builder.hideSpawnMarker = false;   // 关卡内正常画出生点底座
             builder.Build();
+            PostBuild();
+        }
+
+        // 用现成的数据搭一关（主菜单也走这里）
+        public void BuildFromData(LevelData data)
+        {
+            if (builder == null || data == null)
+            {
+                Debug.LogError("[LevelManager] 没有 LevelBuilder 或数据为空");
+                return;
+            }
+
+            builder.BuildFromData(data);
+            PostBuild();
+        }
+
+        void PostBuild()
+        {
             Model = builder.Model;
             if (Model == null) return;
 
@@ -156,10 +350,16 @@ namespace Sokoban3D.Framework
 
             _history.Clear();
             Steps = 0;
-            Pushes = 0;
+            // Pushes = 0;
+            // _optSteps = -1;
+            // _optPushes = -1;
+            _pendingMenuLevel = -1;
+            _wasOnTarget.Clear();
             _autoWalking = false;
             _path.Clear();
             _pathIndex = 0;
+            if (_failMark != null) _failMark.text.gameObject.SetActive(false);
+            if (_okMark != null) _okMark.text.gameObject.SetActive(false);
             SpawnPlayer();
             _busy = false;
             _solved = false;
@@ -169,39 +369,139 @@ namespace Sokoban3D.Framework
 
         public void ResetLevel()
         {
+            Sfx.Play(SfxId.Reset);
             Build();
             Debug.Log("[LevelManager] 重置");
         }
 
+        // 每个出生点生成一个角色，按编号升序；默认操控编号最小的
         void SpawnPlayer()
         {
-            Int3 spawn = new Int3(0, 0, 0);
-            foreach (var m in Model.Markers)
+            _chars.Clear();
+
+            var spawns = new List<MarkerEntry>();
+            for (int i = 0; i < Model.Markers.Count; i++)
             {
-                if (m.type == "spawn")
-                {
-                    spawn = m.pos;
-                    break;
-                }
+                if (Model.Markers[i].type == "spawn") spawns.Add(Model.Markers[i]);
             }
-            _playerCell = spawn;
-
-            var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            go.name = "Player";
-            go.transform.SetParent(builder.Root, false);
-
-            var col = go.GetComponent<Collider>();
-            if (col != null) Destroy(col);
+            spawns.Sort((a, b) => a.player.CompareTo(b.player));
 
             float s = builder.cellSize;
-            go.transform.localScale = new Vector3(s * 0.8f, s * 0.5f, s * 0.8f);
 
-            _playerMover = go.AddComponent<GridMover>();
-            _playerMover.duration = moveDuration;
-            _playerMover.SnapTo(PlayerWorld(_playerCell));
+            for (int i = 0; i < spawns.Count; i++)
+            {
+                int idx = spawns[i].player > 0 ? spawns[i].player : 1;
 
-            _playerTransform = go.transform;
-            if (cameraController != null) cameraController.target = _playerTransform;
+                var go = new GameObject("Player" + idx);          // 根：位置 = 脚下 + 0.5，scale = 1
+                go.transform.SetParent(builder.Root, false);
+
+                var visual = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                visual.name = "Visual";
+                visual.transform.SetParent(go.transform, false);
+                visual.transform.localScale = new Vector3(s * 0.8f, s * 0.5f, s * 0.8f);
+
+                var vc = visual.GetComponent<Collider>();
+                if (vc != null) Destroy(vc);
+
+                // 显式给材质：CreatePrimitive 用的是 Unity 内置默认材质，打包可能被剥离（材质丢失）
+                var rend = visual.GetComponent<Renderer>();
+                if (rend != null) rend.sharedMaterial = builder.SolidMaterial(SpawnColors.Get(idx));
+
+                // 光标检测盒：高 1 格（点击角色 = 切换操控）——只在关卡内加；
+                // 主菜单里不加，点角色那格会直接命中地板（= 点脚下）
+                if (!IsMenu)
+                {
+                    var box = go.AddComponent<BoxCollider>();
+                    box.size = new Vector3(s * 0.8f, s * 0.5f, s * 0.8f);   // 高 0.5 格，从地面往上
+                    box.center = new Vector3(0f, -s * 0.25f, 0f);           // 根在格中心(+0.5)，下移 0.25 → 覆盖 0~0.5
+
+                    var pv = go.AddComponent<PlayerView>();
+                    pv.index = idx;
+                }
+
+                var mover = go.AddComponent<GridMover>();
+                mover.duration = moveDuration;
+
+                var ch = new Character { index = idx, cell = spawns[i].pos, mover = mover, tr = go.transform };
+                mover.SnapTo(PlayerWorld(ch.cell));
+                _chars.Add(ch);
+            }
+
+            _active = 0;
+            if (cameraController != null && _playerTransform != null) cameraController.target = _playerTransform;
+        }
+
+        public int CharacterCount { get { return _chars.Count; } }
+        public int ActiveIndex { get { return Act != null ? Act.index : 0; } }
+        public bool IsMultiCharacter { get { return _chars.Count > 1; } }
+
+        // 切换是否被允许：移动中 / 自动行走中 / 旋转视角中一律禁止（与 WASD 的保护一致）
+        bool CanSwitch()
+        {
+            if (_busy) return false;
+            if (_autoWalking) return false;
+            if (cameraController != null && cameraController.IsRotating) return false;
+            return true;
+        }
+
+        // Tab：切到"下一个更大的编号"，最大之后回到最小
+        public bool SwitchToNextCharacter()
+        {
+            if (!IsMultiCharacter || !CanSwitch()) return false;
+
+            int cur = ActiveIndex;
+            int best = -1;
+            for (int i = 0; i < _chars.Count; i++)
+            {
+                if (_chars[i].index > cur && (best < 0 || _chars[i].index < _chars[best].index)) best = i;
+            }
+            if (best < 0)
+            {
+                for (int i = 0; i < _chars.Count; i++)
+                {
+                    if (best < 0 || _chars[i].index < _chars[best].index) best = i;
+                }
+            }
+
+            if (best < 0 || best == _active) return false;
+            SetActive(best);
+            return true;
+        }
+
+        // 点角色：切到该编号（点当前操控的无效）
+        public bool SwitchToIndex(int index)
+        {
+            if (!CanSwitch()) return false;
+            for (int i = 0; i < _chars.Count; i++)
+            {
+                if (_chars[i].index == index)
+                {
+                    if (i == _active) return false;
+                    SetActive(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void SetActive(int i)
+        {
+            _active = Mathf.Clamp(i, 0, _chars.Count - 1);
+            _autoWalking = false;      // 切人时取消自动行走
+            _holding = false;
+            Sfx.Play(SfxId.Switch);
+            if (cameraController != null && _playerTransform != null) cameraController.target = _playerTransform;
+        }
+
+        // 该格是否被"其他角色"占着（角色是实体，彼此阻挡）
+        bool OtherCharAt(Int3 cell)
+        {
+            for (int i = 0; i < _chars.Count; i++)
+            {
+                if (i == _active) continue;
+                if (_chars[i].cell.x == cell.x && _chars[i].cell.z == cell.z) return true;
+            }
+            return false;
         }
 
         Vector3 PlayerWorld(Int3 p)
@@ -211,10 +511,36 @@ namespace Sokoban3D.Framework
 
         void Update()
         {
+            // 标记是否在移动无关，必须每帧跑（否则移动时图标上浮会卡住）
+            UpdateMark(_failMark);
+            UpdateMark(_okMark);
+
+            // 主菜单双击进入：必须在 _busy 之前判（自动行走时 _busy 常为 true，鼠标按下会被吞掉）
+            if (IsMenu && Input.GetMouseButtonDown(0) && TryDoubleClickEnter()) return;
+
+            if (Input.GetKeyDown(KeyCode.Tab))
+            {
+                ToggleProjection();   // Tab = 切投影（透视 / 正交）
+                return;
+            }
+
+            if (!IsMenu && Input.GetKeyDown(KeyCode.F))
+            {
+                SwitchToNextCharacter();   // F = 切换操控角色（主菜单里 F 是进入关卡）
+                return;
+            }
+
             if (_busy)
             {
-                if (_playerMover.IsMoving || !BoxesIdle()) return;
+                bool moving = _playerMover != null && _playerMover.IsMoving;
+                if (moving || !BoxesIdle()) return;
                 _busy = false;
+            }
+
+            if (IsMenu)
+            {
+                UpdateMenu();
+                return;
             }
 
             if (Input.GetKeyDown(KeyCode.LeftBracket))
@@ -241,6 +567,12 @@ namespace Sokoban3D.Framework
                 return;
             }
 
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                ReturnToMenu();   // 回主菜单（落回本关入口下方那格）
+                return;
+            }
+
             if (_solved)
             {
                 if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
@@ -250,6 +582,47 @@ namespace Sokoban3D.Framework
                 return;
             }
 
+            HandleMoveInput();
+        }
+
+        // 主菜单：走到上排入口格，按 F 进入对应关卡（上排第 i 格 = 第 i 关）
+        void UpdateMenu()
+        {
+            if (Input.GetKeyDown(KeyCode.F) && TryEnterMenuLevel(_playerCell)) return;
+            HandleMoveInput();
+        }
+
+        // 主菜单双击进入：第一次点的是入口，短时间内再点一下就进关（不看第二击落点）
+        bool TryDoubleClickEnter()
+        {
+            if (_pendingMenuLevel < 0) return false;
+            if (Time.time - _pendingMenuTime > DoubleClickTime)
+            {
+                _pendingMenuLevel = -1;
+                return false;
+            }
+
+            int lv = _pendingMenuLevel;
+            _pendingMenuLevel = -1;
+            LoadLevel(lv);
+            return true;
+        }
+
+        // 主菜单里：cell 是入口格就进入对应关卡，返回是否进入了
+        bool TryEnterMenuLevel(Int3 cell)
+        {
+            if (!IsMenu || cell.z != 1) return false;
+
+            int idx = cell.x - 1;   // 入口从第 1 列开始（x=0 是出生列）
+            if (catalog == null || idx < 0 || idx >= catalog.Count) return false;
+
+            LoadLevel(idx);
+            return true;
+        }
+
+        // 移动输入（新方向立即走一格；同向按住超过 holdDelay 才连续步进；含点击寻路）
+        void HandleMoveInput()
+        {
             Int3 dir = ReadDirection();
             bool hasDir = !(dir.x == 0 && dir.y == 0 && dir.z == 0);
 
@@ -272,17 +645,15 @@ namespace Sokoban3D.Framework
 
             if (!_holding || dir.x != _heldDir.x || dir.y != _heldDir.y || dir.z != _heldDir.z)
             {
-                // 新方向：立即走一格（单击必定只走一格）
                 _holding = true;
                 _heldDir = dir;
                 _holdTime = 0f;
-                TryMove(dir);
+                TryStep(dir);
                 return;
             }
 
-            // 同一方向按住：超过阈值才开始连续步进
             _holdTime += Time.deltaTime;
-            if (_holdTime >= holdDelay) TryMove(dir);
+            if (_holdTime >= holdDelay) TryStep(dir);
         }
 
         Int3 ReadDirection()
@@ -317,19 +688,119 @@ namespace Sokoban3D.Framework
             var cam = cameraTransform != null ? cameraTransform.GetComponent<Camera>() : Camera.main;
             if (cam == null) return;
 
-            float planeY = _playerCell.y * builder.cellSize;
-            var plane = new Plane(Vector3.up, new Vector3(0f, planeY, 0f));
+            // 用可视碰撞体判定点了哪个格子（地形块 / 箱子 / 可解锁墙都有 Collider）
             Ray ray = cam.ScreenPointToRay(Input.mousePosition);
-            float dist;
-            if (!plane.Raycast(ray, out dist)) return;
+            RaycastHit hit;
+            if (!Physics.Raycast(ray, out hit, 1000f)) return;
 
-            Int3 cell = WorldToCell(ray.GetPoint(dist));
+            // 点到角色 → 切换操控（点当前操控的无效），不执行寻路
+            var pv = hit.collider.GetComponentInParent<PlayerView>();
+            if (pv != null)
+            {
+                if (pv.index != ActiveIndex) SwitchToIndex(pv.index);
+                return;
+            }
+
+            Int3 cell = WorldToCell(hit.point);
             if (!Model.InXZ(cell.x, cell.z) || Model.TopAt(cell.x, cell.z) <= 0) return;
-            if (!BuildPath(_playerCell, cell)) return;
 
+            if (cell.x == _playerCell.x && cell.z == _playerCell.z)
+            {
+                // 点自己所在格：主菜单里若站在入口格 → 进入该关（鼠标交互）
+                TryEnterMenuLevel(_playerCell);
+                return;
+            }
+
+            // 点到"上下左右 1 格"的格子：调键盘同一条路（上坡 / 推箱 / 走 / 掉），不自己另写一套
+            {
+                int dx = cell.x - _playerCell.x;
+                int dz = cell.z - _playerCell.z;
+                if (Mathf.Abs(dx) + Mathf.Abs(dz) == 1)
+                {
+                    _autoWalking = false;
+                    if (TryStep(new Int3(dx, 0, dz))) return;
+                    // 没动作 → 继续往下走寻路（不可达会给 × 反馈）
+                }
+            }
+
+            // 不可达（例如只能掉下去、回不来）→ 红 ×；可达 → 白 ◎
+            if (!BuildPath(_playerCell, cell))
+            {
+                Sfx.Play(SfxId.ClickFail);
+                _failMark = EnsureMark(_failMark, "ClickFail");
+                ShowMark(_failMark, cell, "×", new Color(0.95f, 0.25f, 0.25f));
+                return;
+            }
+
+            Sfx.Play(SfxId.ClickOk);
+            _okMark = EnsureMark(_okMark, "ClickOk");
+            ShowMark(_okMark, cell, "◎", Color.white);
+
+            // 主菜单：目标格是关卡入口 → 记下，短时间内再点一下就直接进关
+            _pendingMenuLevel = -1;
+            if (IsMenu && cell.z == 1 && cell.x >= 1 && cell.x <= MenuLevelCount)
+            {
+                _pendingMenuLevel = cell.x - 1;
+                _pendingMenuTime = Time.time;
+            }
+
+            _walkGoal = cell;
             _pathIndex = 0;
             _autoWalking = true;
             StepAutoWalk();
+        }
+
+        void ShowMark(FloatMark m, Int3 cell, string glyph, Color color)
+        {
+            if (m == null) return;
+
+            float cs = builder.cellSize;
+            int top = Model.TopAt(cell.x, cell.z);
+            m.basePos = new Vector3(cell.x * cs, top * cs + 0.03f, cell.z * cs);
+            m.start = Time.time;
+            m.text.transform.position = m.basePos;
+            m.text.text = glyph;
+            m.text.color = color;
+            m.text.gameObject.SetActive(true);
+        }
+
+        void UpdateMark(FloatMark m)
+        {
+            if (m == null || !m.text.gameObject.activeSelf) return;
+
+            float k = (Time.time - m.start) / ClickFailDuration;
+            if (k >= 1f)
+            {
+                m.text.gameObject.SetActive(false);
+                return;
+            }
+
+            m.text.transform.position = m.basePos + Vector3.up * (k * ClickFailRise);
+            var c = m.text.color;
+            c.a = 1f - k;
+            m.text.color = c;
+        }
+
+        FloatMark EnsureMark(FloatMark m, string name)
+        {
+            if (m != null) return m;
+            if (TMP_Settings.defaultFontAsset == null)
+            {
+                Debug.LogWarning("[LevelManager] 未导入 TMP Essential Resources，无法显示点击标记");
+                return null;
+            }
+
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+
+            var t = go.AddComponent<TextMeshPro>();
+            t.font = TMP_Settings.defaultFontAsset;
+            t.fontSize = 8f;
+            t.alignment = TextAlignmentOptions.Center;
+            t.rectTransform.sizeDelta = new Vector2(1f, 1f);
+            go.SetActive(false);
+            return new FloatMark { text = t };
         }
 
         Int3 WorldToCell(Vector3 world)
@@ -389,58 +860,173 @@ namespace Sokoban3D.Framework
                 return;
             }
 
-            Int3 next = _path[_pathIndex];
-            _pathIndex++;
-            _history.Add(Capture());
-            _playerMover.duration = next.y < _playerCell.y ? fallDuration : moveDuration;
-            ApplyPlayerStep(next);
-        }
-
-        void TryMove(Int3 dir)
-        {
-            Int3 flat = _playerCell + dir;                 // 同层邻格（y 不变）
-            if (!Model.InXZ(flat.x, flat.z)) return;
-
-            int top = Model.TopAt(flat.x, flat.z);         // 顶面（含箱子 +1 / 墙 +n）
-            if (top <= 0) return;                          // 虚空
-
-            var box = Model.BoxStateAtXZ(flat.x, flat.z);
-
-            // 更高：若该格箱子底面与脚下齐平 → 推箱
-            if (top > _playerCell.y)
+            // 本帧最多：走一步，或重算一次再走一步
+            for (int guard = 0; guard < 2; guard++)
             {
-                if (box == null || box.pos.y != _playerCell.y) return;
-
-                Int3 beyond = flat + dir;
-                if (!Model.InXZ(beyond.x, beyond.z)) return;
-                if (Model.BoxStateAtXZ(beyond.x, beyond.z) != null) return;
-
-                int destFloor = Model.FloorAt(beyond.x, beyond.z);
-                if (destFloor <= 0 || destFloor > _playerCell.y) return;   // 虚空 / 更高推不动
-
-                Int3 boxTo = new Int3(beyond.x, destFloor, beyond.z);
-                _history.Add(Capture());
-
-                bool fell = boxTo.y < _playerCell.y;
-                _playerMover.duration = pushDuration;
-                var bv = BoxViewOf(box);
-                if (bv != null)
+                if (_pathIndex >= _path.Count)
                 {
-                    var bm = bv.GetComponent<GridMover>();
-                    if (bm != null) bm.duration = fell ? fallDuration : pushDuration;
+                    _autoWalking = false;
+                    return;
                 }
-                Model.MoveBox(box, boxTo);
-                if (bv != null) bv.Refresh();
-                Pushes++;
 
-                ApplyPlayerStep(flat);                     // 玩家站进箱子原格（同层）
+                Int3 next = _path[_pathIndex];
+
+                // 路径是提前算的，但可解锁墙会随玩家位置显隐 → 每步重新校验
+                Int3 delta = next - _playerCell;
+                Int3 dir = new Int3(
+                    delta.x > 0 ? 1 : (delta.x < 0 ? -1 : 0),
+                    0,
+                    delta.z > 0 ? 1 : (delta.z < 0 ? -1 : 0));
+                Int3 check;
+                if ((dir.x == 0 && dir.z == 0) || !TryNeighbor(_playerCell, dir, out check) || check != next)
+                {
+                    // 原路径断了：按当前状态重算一次；还通就继续，彻底不通才停
+                    if (!BuildPath(_playerCell, _walkGoal) || _path.Count == 0)
+                    {
+                        _autoWalking = false;
+                        return;
+                    }
+                    _pathIndex = 0;
+                    continue;
+                }
+
+                _pathIndex++;
+                _history.Add(Capture());
+                _playerMover.duration = next.y < _playerCell.y ? fallDuration : moveDuration;
+                ApplyPlayerStep(next);
                 return;
             }
 
-            // 齐平（含踩上箱子顶 / 墙顶）或更低（掉下去）
+            _autoWalking = false;
+        }
+
+        // 朝 dir 走一步：上坡 → 推箱 → 走 / 踩上 / 掉。
+        // WASD 与"鼠标点击相邻格"都只调这一个函数，保证两种输入行为完全一致。
+        // 返回是否发生了动作。
+        bool TryStep(Int3 dir)
+        {
+            Int3 flat = _playerCell + dir;                 // 同层邻格（y 不变）
+            if (!Model.InXZ(flat.x, flat.z)) return false;
+
+            int top = Model.TopAt(flat.x, flat.z);         // 顶面（含箱子 / 墙 / 叠上去的箱子与角色）
+            if (top <= 0) return false;                    // 虚空
+
+            // 坡：沿坡脚方向 + 与坡脚同高 → 上坡（落到坡顶）
+            // 其余情况（其它三面 / 高度不对 / 坡上有箱）按"实心柱"交给下面的常规规则
+            int sd = Model.SlopeDirAt(flat.x, flat.z);
+            if (sd >= 0
+                && Model.BoxStateAtXZ(flat.x, flat.z) == null
+                && sd == SlopeDir.Index(dir)
+                && _playerCell.y == top - 1)
+            {
+                ClimbTo(flat, top);
+                return true;
+            }
+
+            // 坡度箱：从坡面那一侧进入 → 爬到箱顶（不可推）；其余三面按常规箱子处理
+            int sbd = Model.SlopeBoxDirAt(flat.x, flat.z);
+            if (sbd >= 0 && sbd == SlopeDir.Index(dir) && _playerCell.y == top - 1)
+            {
+                ClimbTo(flat, top);
+                return true;
+            }
+
+            // 前方有箱子 → 试推（箱子底面与脚下齐平；坡上有箱的特例也在里面）
+            if (Model.BoxStateAtXZ(flat.x, flat.z) != null && TryPushBoxAt(flat, dir)) return true;
+
+            // 别的角色挡路；只有"落到他头顶"才允许（叠罗汉）
+            if (OtherCharAt(flat) && top > _playerCell.y) return false;
+
+            // 更高（推不动 / 墙 / 叠得太高）→ 不动
+            if (top > _playerCell.y) return false;
+
+            // 齐平（含踩上箱子顶 / 墙顶 / 叠层的顶）或更低（掉下去）
             _history.Add(Capture());
             _playerMover.duration = top < _playerCell.y ? fallDuration : moveDuration;
+            Sfx.Play(top < _playerCell.y ? SfxId.Fall : SfxId.Move);
             ApplyPlayerStep(new Int3(flat.x, top, flat.z));
+            return true;
+        }
+
+        // 上坡（地形坡 / 坡度箱）：站到顶面
+        void ClimbTo(Int3 flat, int top)
+        {
+            _history.Add(Capture());
+            _playerMover.duration = moveDuration;
+            Sfx.Play(SfxId.Move);
+            ApplyPlayerStep(new Int3(flat.x, top, flat.z));
+        }
+
+        // 把 flat 处的箱子朝 dir 推一格；成功返回 true
+        // 坡与普通箱子同规则：箱子也能上坡（沿坡朝向推 + 箱子与坡脚同高 → 上到坡顶），也照常掉落
+        bool TryPushBoxAt(Int3 flat, Int3 dir)
+        {
+            var box = Model.BoxStateAtXZ(flat.x, flat.z);   // 该格最上面的箱子
+            if (box == null) return false;
+
+            // 箱子上面还压着东西（箱子 / 角色）→ 重量 ≥ 2，推不动
+            if (Model.HasThingAbove(flat.x, flat.z, box.pos.y)) return false;
+
+            int slopeHere = Model.SlopeDirAt(flat.x, flat.z);
+            bool boxOnSlope = slopeHere >= 0;
+
+            // 常规：箱子与玩家同高；特例：箱子在坡上、玩家在坡脚、且顺着坡推（推完玩家也爬上坡顶）
+            if (box.pos.y != _playerCell.y)
+            {
+                if (!boxOnSlope || slopeHere != SlopeDir.Index(dir) || box.pos.y != _playerCell.y + 1) return false;
+            }
+
+            Int3 beyond = flat + dir;
+            if (!Model.InXZ(beyond.x, beyond.z)) return false;
+
+            // 落点 = 该格"已有东西之上"（箱子叠箱子 / 落到角色头顶）；不能比箱子现在更高
+            int boxToY;
+            int slopeAhead = Model.SlopeDirAt(beyond.x, beyond.z);
+            if (slopeAhead >= 0)
+            {
+                // 前方是坡：沿坡朝向 + 箱子与坡脚同高 → 推上坡顶（上坡）；
+                // 其余情况按实心柱：箱子与坡顶等高 → 一样能推上去，更高则推不动
+                int slopeTop = Model.TopAt(beyond.x, beyond.z);
+                if (slopeAhead == SlopeDir.Index(dir) && box.pos.y == slopeTop - 1) boxToY = slopeTop;
+                else if (slopeTop <= box.pos.y) boxToY = slopeTop;
+                else return false;
+            }
+            else
+            {
+                boxToY = Model.TopAt(beyond.x, beyond.z);                          // 含该格已有的箱子/角色
+                if (boxToY <= 0) return false;                                     // 虚空
+                if (boxToY > box.pos.y) return false;                              // 更高推不动 / 撞墙
+            }
+
+            // 落点确实被同高度箱子占着 → 推不动
+            var occupant = Model.BoxStateAtXZ(beyond.x, beyond.z);
+            if (occupant != null && occupant.pos.y == boxToY) return false;
+
+            Int3 boxTo = new Int3(beyond.x, boxToY, beyond.z);
+            _history.Add(Capture());
+
+            bool fell = boxTo.y < box.pos.y;
+            _playerMover.duration = pushDuration;
+            var bv = BoxViewOf(box);
+            if (bv != null)
+            {
+                var bm = bv.GetComponent<GridMover>();
+                if (bm != null) bm.duration = fell ? fallDuration : pushDuration;
+            }
+            Model.MoveBox(box, boxTo);
+            if (bv != null) bv.Refresh();
+
+            Sfx.Play(fell ? SfxId.Fall : SfxId.Push);
+
+            // 玩家站进箱子原格；若原格是坡且比玩家高 → 玩家跟着上坡顶
+            Int3 playerTo = flat;
+            if (boxOnSlope)
+            {
+                int flatTop = Model.TopAt(flat.x, flat.z);
+                if (flatTop > _playerCell.y) playerTo = new Int3(flat.x, flatTop, flat.z);
+            }
+            ApplyPlayerStep(playerTo);
+            return true;
         }
 
         // 从 from 朝 dir 走一步的落点（不含推箱）：顶面 <= 脚下即可（齐平走上去 / 更低掉下去）。
@@ -451,8 +1037,36 @@ namespace Sokoban3D.Framework
             Int3 flat = from + dir;
             if (!Model.InXZ(flat.x, flat.z)) return false;
 
-            int top = Model.TopAt(flat.x, flat.z);
-            if (top <= 0 || top > from.y) return false;    // 虚空 / 更高都去不了
+            // 目标格就是"当前操控角色脚下"时，只算它下面的支撑（角色 + 头顶那一坨是整体，会跟着走），
+            // 否则从目标格倒推回自己脚下会被自己垫高 → TryStepBack 误判回不去 → 点击寻路报"不可达"
+            int top = (flat.x == _playerCell.x && flat.z == _playerCell.z)
+                ? Model.SupportBelow(flat.x, flat.z, _playerCell.y)
+                : Model.TopAt(flat.x, flat.z);
+            if (top <= 0) return false;                    // 虚空
+
+            // 坡：沿坡脚方向 + 与坡脚同高 → 上坡（落到坡顶）
+            // 其余情况（其它三面 / 高度不对 / 坡上有箱）走下面的常规规则按"实心柱"处理
+            int sd = Model.SlopeDirAt(flat.x, flat.z);
+            if (sd >= 0
+                && Model.BoxStateAtXZ(flat.x, flat.z) == null
+                && sd == SlopeDir.Index(dir)
+                && from.y == top - 1)
+            {
+                next = new Int3(flat.x, top, flat.z);
+                return true;
+            }
+
+            // 坡度箱：从坡面那一侧进入 → 可爬到箱顶（箱顶就是 top，不用再判有没有角色，落点自然叠上去）
+            int sbd = Model.SlopeBoxDirAt(flat.x, flat.z);
+            if (sbd >= 0 && sbd == SlopeDir.Index(dir) && from.y == top - 1)
+            {
+                next = new Int3(flat.x, top, flat.z);
+                return true;
+            }
+
+            // top 里已经含了该格的角色，所以"落到 top"就是落到他头顶（叠罗汉）；更高则去不了
+            if (top > from.y) return false;
+
             next = new Int3(flat.x, top, flat.z);
             return true;
         }
@@ -470,14 +1084,27 @@ namespace Sokoban3D.Framework
 
         void ApplyPlayerStep(Int3 to)
         {
+            Int3 from = _playerCell;
+            Int3 delta = new Int3(to.x - from.x, to.y - from.y, to.z - from.z);
+
             _playerCell = to;
             _playerMover.MoveTo(PlayerWorld(_playerCell));
             _busy = true;
             Steps++;
 
+            // 头顶上叠着的箱子 / 角色随他一起走（"随最下面那个角色一同移动"）
+            if (delta.x != 0 || delta.y != 0 || delta.z != 0) CarryStack(from, delta);
+
+            if (IsButtonCell(_playerCell)) Sfx.Play(SfxId.Button);
+
             if (Model.IsSolved())
             {
                 _solved = true;
+                // ComputeOptimal();   // 评分逻辑已注释
+                // 只在记录真正变好时写盘（通关后 R 再一步通关不会反复写）
+                if (SaveSystem.RecordClear(CurrentLevelName, Steps)) SaveSystem.Save();
+
+                Sfx.Play(SfxId.Win);
                 Debug.Log("[LevelManager] 通关！");
             }
 
@@ -486,11 +1113,33 @@ namespace Sokoban3D.Framework
             RefreshBoxHints();
         }
 
+        // 把 from 这一格里"站在玩家上方"的箱子 / 角色一起挪 delta（叠罗汉跟着走）
+        void CarryStack(Int3 from, Int3 delta)
+        {
+            for (int i = 0; i < Model.Boxes.Count; i++)
+            {
+                var b = Model.Boxes[i];
+                if (b.pos.x != from.x || b.pos.z != from.z || b.pos.y <= from.y) continue;
+                Model.MoveBox(b, new Int3(b.pos.x + delta.x, b.pos.y + delta.y, b.pos.z + delta.z));
+                var bv = BoxViewOf(b);
+                if (bv != null) bv.Refresh();
+            }
+
+            for (int i = 0; i < _chars.Count; i++)
+            {
+                var c = _chars[i];
+                if (c.cell.x != from.x || c.cell.z != from.z || c.cell.y <= from.y) continue;
+                c.cell = new Int3(c.cell.x + delta.x, c.cell.y + delta.y, c.cell.z + delta.z);
+                if (c.mover != null) c.mover.MoveTo(PlayerWorld(c.cell));
+            }
+        }
+
         // 脚下的支撑没了（如可解锁墙消失）→ 掉到当前顶面
         void SettlePlayer()
         {
             if (Model == null) return;
-            int top = Model.TopAt(_playerCell.x, _playerCell.z);
+            // 只算"脚下"的支撑：自己 + 头顶那一坨都当作会跟着走的整体排除
+            int top = Model.SupportBelow(_playerCell.x, _playerCell.z, _playerCell.y);
             if (top <= 0 || top >= _playerCell.y) return;
 
             _playerCell = new Int3(_playerCell.x, top, _playerCell.z);
@@ -498,7 +1147,9 @@ namespace Sokoban3D.Framework
             _playerMover.MoveTo(PlayerWorld(_playerCell));
             _busy = true;
 
-            Model.SetActors(new[] { _playerCell });
+            _actorBuf.Clear();
+            for (int i = 0; i < _chars.Count; i++) _actorBuf.Add(_chars[i].cell);
+            Model.SetActors(_actorBuf);
             if (builder != null) builder.RefreshLocks(Model);
         }
 
@@ -511,16 +1162,20 @@ namespace Sokoban3D.Framework
             return null;
         }
 
-        void Undo()
+        public void Undo()
         {
             if (_history.Count == 0) return;
 
+            Sfx.Play(SfxId.Undo);
             _autoWalking = false;
             var s = _history[_history.Count - 1];
             _history.RemoveAt(_history.Count - 1);
 
-            _playerCell = s.player;
-            _playerMover.SnapTo(PlayerWorld(_playerCell));
+            for (int i = 0; i < _chars.Count && i < s.players.Count; i++)
+            {
+                _chars[i].cell = s.players[i];
+                _chars[i].mover.SnapTo(PlayerWorld(_chars[i].cell));
+            }
 
             for (int i = 0; i < _boxViews.Count; i++)
             {
@@ -529,6 +1184,8 @@ namespace Sokoban3D.Framework
             }
 
             _solved = s.solved;
+            Steps = s.steps;
+            // Pushes = s.pushes;
             _busy = false;
             RefreshWalls();
             RefreshBoxHints();
@@ -537,8 +1194,10 @@ namespace Sokoban3D.Framework
         Snapshot Capture()
         {
             var s = new Snapshot();
-            s.player = _playerCell;
+            for (int i = 0; i < _chars.Count; i++) s.players.Add(_chars[i].cell);
             s.solved = _solved;
+            s.steps = Steps;
+            // s.pushes = Pushes;
             for (int i = 0; i < _boxViews.Count; i++) s.boxes.Add(_boxViews[i].State.pos);
             return s;
         }
@@ -547,58 +1206,83 @@ namespace Sokoban3D.Framework
         void RefreshWalls()
         {
             if (Model == null) return;
-            Model.SetActors(new[] { _playerCell });
+
+            int before = CountPresentWalls();
+
+            _actorBuf.Clear();
+            for (int i = 0; i < _chars.Count; i++) _actorBuf.Add(_chars[i].cell);
+            Model.SetActors(_actorBuf);
+
             SettleBoxes();
             if (builder != null) builder.RefreshLocks(Model);
+
+            if (CountPresentWalls() < before) Sfx.Play(SfxId.Unlock);
         }
 
-        // 箱子脚下的支撑没了（如可解锁墙消失）→ 掉到当前支撑面
+        int CountPresentWalls()
+        {
+            int n = 0;
+            for (int i = 0; i < Model.Markers.Count; i++)
+            {
+                var m = Model.Markers[i];
+                if (m.type == "unlock_wall" && Model.IsWallPresent(m.pos.x, m.pos.z, m.color)) n++;
+            }
+            return n;
+        }
+
+        // 箱子脚下的支撑没了（如可解锁墙消失）→ 掉到下方最高支撑面（可能是地形/箱子/角色头顶）
         void SettleBoxes()
         {
-            for (int i = 0; i < _boxViews.Count; i++)
+            // 从低到高结算，避免下面的箱子还没落下就把上面的接住
+            for (int pass = 0; pass < 4; pass++)
             {
-                var b = _boxViews[i].State;
-                int f = Model.FloorAt(b.pos.x, b.pos.z);
-                if (f <= 0 || f >= b.pos.y) continue;
+                bool moved = false;
+                for (int i = 0; i < _boxViews.Count; i++)
+                {
+                    var b = _boxViews[i].State;
+                    int f = Model.SupportBelow(b.pos.x, b.pos.z, b.pos.y);
+                    if (f <= 0 || f >= b.pos.y) continue;
 
-                Model.MoveBox(b, new Int3(b.pos.x, f, b.pos.z));
-                var bm = _boxViews[i].GetComponent<GridMover>();
-                if (bm != null) bm.duration = fallDuration;
-                _boxViews[i].Refresh();
+                    Model.MoveBox(b, new Int3(b.pos.x, f, b.pos.z));
+                    var bm = _boxViews[i].GetComponent<GridMover>();
+                    if (bm != null) bm.duration = fallDuration;
+                    _boxViews[i].Refresh();
+                    moved = true;
+                }
+                if (!moved) break;
             }
         }
 
-        // 箱子推进"永远推不动"的格子（且不是抵达点）时变灰
+        // 箱子在抵达点 → 变浅水蜜桃红（并播"抵达"音效）
         void RefreshBoxHints()
         {
             if (Model == null) return;
+
             for (int i = 0; i < _boxViews.Count; i++)
             {
-                var p = _boxViews[i].State.pos;
-                _boxViews[i].SetHints(IsStaticDead(p), IsTargetCell(p));
+                var st = _boxViews[i].State;
+                // 只有"贴着地面"的箱子才算归位：叠在箱子/角色上面的不算
+                bool on = Model.HasGroundedBoxAt(st.pos.x, st.pos.z) && IsTargetCell(st.pos);
+                if (on && !_wasOnTarget.Contains(i)) Sfx.Play(SfxId.Target);
+                _boxViews[i].SetOnTarget(on);
+            }
+
+            _wasOnTarget.Clear();
+            for (int i = 0; i < _boxViews.Count; i++)
+            {
+                var st = _boxViews[i].State;
+                if (Model.HasGroundedBoxAt(st.pos.x, st.pos.z) && IsTargetCell(st.pos)) _wasOnTarget.Add(i);
             }
         }
 
-        // 箱子能否朝 dir 被推：玩家站位与箱子底面同层，落点同层或更低（可推下台阶）且非虚空、无箱
-        bool CanPush(Int3 c, Int3 dir)
+        bool IsButtonCell(Int3 c)
         {
-            Int3 behind = c - dir;
-            if (!Model.InXZ(behind.x, behind.z)) return false;
-            if (Model.TopAt(behind.x, behind.z) != c.y) return false;
-
-            Int3 dest = c + dir;
-            if (!Model.InXZ(dest.x, dest.z)) return false;
-            if (Model.BoxStateAtXZ(dest.x, dest.z) != null) return false;
-
-            int df = Model.FloorAt(dest.x, dest.z);
-            return df > 0 && df <= c.y;
-        }
-
-        bool IsStaticDead(Int3 c)
-        {
-            if (IsTargetCell(c)) return false;
-            return !CanPush(c, new Int3(1, 0, 0)) && !CanPush(c, new Int3(-1, 0, 0))
-                && !CanPush(c, new Int3(0, 0, 1)) && !CanPush(c, new Int3(0, 0, -1));
+            for (int i = 0; i < Model.Markers.Count; i++)
+            {
+                var m = Model.Markers[i];
+                if (m.type == "button" && m.pos.x == c.x && m.pos.z == c.z) return true;
+            }
+            return false;
         }
 
         bool IsTargetCell(Int3 c)

@@ -123,6 +123,74 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
+--- !u!1 &17529996
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 17529999}
+  - component: {fileID: 17529998}
+  - component: {fileID: 17529997}
+  m_Layer: 0
+  m_Name: EventSystem
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &17529997
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 17529996}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4f231c4fb786f3946a6b90b886c48677, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_SendPointerHoverToParent: 1
+  m_HorizontalAxis: Horizontal
+  m_VerticalAxis: Vertical
+  m_SubmitButton: Submit
+  m_CancelButton: Cancel
+  m_InputActionsPerSecond: 10
+  m_RepeatDelay: 0.5
+  m_ForceModuleActive: 0
+--- !u!114 &17529998
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 17529996}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76c392e42b5098c458856cdf6ecaaaa1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_FirstSelected: {fileID: 0}
+  m_sendNavigationEvents: 1
+  m_DragThreshold: 10
+--- !u!4 &17529999
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 17529996}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &705507993
 GameObject:
   m_ObjectHideFlags: 0
@@ -253,8 +321,8 @@ Camera:
   m_GameObject: {fileID: 963194225}
   m_Enabled: 1
   serializedVersion: 2
-  m_ClearFlags: 1
-  m_BackGroundColor: {r: 0.19215687, g: 0.3019608, b: 0.4745098, a: 0}
+  m_ClearFlags: 2
+  m_BackGroundColor: {r: 0.0754717, g: 0.0754717, b: 0.0754717, a: 0}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
   m_FOVAxisMode: 0
@@ -330,6 +398,11 @@ MonoBehaviour:
   maxDistance: 20
   rotateSpeed: 120
   snapTime: 0.12
+  orthographic: 0
+  orthographicSize: 6
+  fieldOfView: 60
+  orthoSwitchFov: 6
+  projectionSwitchTime: 0.35
   followSmooth: 0.12
 --- !u!1 &1435271035
 GameObject:
@@ -342,6 +415,7 @@ GameObject:
   - component: {fileID: 1435271037}
   - component: {fileID: 1435271036}
   - component: {fileID: 1435271038}
+  - component: {fileID: 1435271039}
   m_Layer: 0
   m_Name: Game
   m_TagString: Untagged
@@ -366,9 +440,10 @@ MonoBehaviour:
   cellSize: 1
   chunkSize: 16
   blockScale: 0.94
-  objectScale: 0.8
+  objectSize: 0.7
   markerScale: 0.87
   flatColors: 0
+  hideSpawnMarker: 0
 --- !u!4 &1435271037
 Transform:
   m_ObjectHideFlags: 0
@@ -399,10 +474,28 @@ MonoBehaviour:
   builder: {fileID: 1435271036}
   moveDuration: 0.12
   pushDuration: 0.24
+  fallDuration: 0.18
   holdDelay: 0.28
   cameraTransform: {fileID: 963194228}
   cameraController: {fileID: 963194229}
   catalog: {fileID: 11400000, guid: 29f0e3d8d1f02174eb95f69618ae6197, type: 2}
+  buildMenuOnStart: 1
+--- !u!114 &1435271039
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1435271035}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2208fed42324f714a8299734491fa2c0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  manager: {fileID: 1435271038}
+  labelPrefab: {fileID: 466138394687054294, guid: d012a6423ac15434f91776475d4418ce, type: 3}
+  promptPrefab: {fileID: 6702076443628739172, guid: 58ae6991ccf7a31469b3ab916a03f39f, type: 3}
+  dataPrefab: {fileID: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -410,3 +503,4 @@ SceneRoots:
   - {fileID: 963194228}
   - {fileID: 705507995}
   - {fileID: 1435271037}
+  - {fileID: 17529999}

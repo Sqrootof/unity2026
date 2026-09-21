@@ -39,6 +39,65 @@ namespace Sokoban3D.Framework
             return any;
         }
 
+        // 向外加一列 / 一行，新格子默认填"底面块"（用 baseMaterial，柱高 1）。
+        // dir: 0 = +X 边加一列, 1 = +Z 边加一行, 2 = -X 边加一列, 3 = -Z 边加一行
+        public static void AddLine(LevelData data, int dir)
+        {
+            if (dir == 0 || dir == 2)
+            {
+                int at = (dir == 0) ? data.size.x : 0;
+                if (dir == 2) ShiftX(data);
+
+                for (int z = 0; z < data.size.z; z++)
+                {
+                    data.terrain.Add(new TerrainEntry { type = data.baseMaterial, pos = new Int3(at, 0, z) });
+                }
+                data.size.x++;
+            }
+            else
+            {
+                int at = (dir == 1) ? data.size.z : 0;
+                if (dir == 3) ShiftZ(data);
+
+                for (int x = 0; x < data.size.x; x++)
+                {
+                    data.terrain.Add(new TerrainEntry { type = data.baseMaterial, pos = new Int3(x, 0, at) });
+                }
+                data.size.z++;
+            }
+        }
+
+        // 删掉指定边的一列 / 一行（dir 同 AddLine）
+        public static void RemoveLine(LevelData data, int dir)
+        {
+            if (dir == 0 || dir == 2)
+            {
+                if (data.size.x <= 1) return;
+                RemoveColumn(data, (dir == 0) ? data.size.x - 1 : 0);
+                data.size.x--;
+            }
+            else
+            {
+                if (data.size.z <= 1) return;
+                RemoveRow(data, (dir == 1) ? data.size.z - 1 : 0);
+                data.size.z--;
+            }
+        }
+
+        static void ShiftX(LevelData data)
+        {
+            for (int i = 0; i < data.terrain.Count; i++) { var e = data.terrain[i]; var p = e.pos; p.x++; e.pos = p; }
+            for (int i = 0; i < data.objects.Count; i++) { var o = data.objects[i]; var p = o.pos; p.x++; o.pos = p; }
+            for (int i = 0; i < data.markers.Count; i++) { var m = data.markers[i]; var p = m.pos; p.x++; m.pos = p; }
+        }
+
+        static void ShiftZ(LevelData data)
+        {
+            for (int i = 0; i < data.terrain.Count; i++) { var e = data.terrain[i]; var p = e.pos; p.z++; e.pos = p; }
+            for (int i = 0; i < data.objects.Count; i++) { var o = data.objects[i]; var p = o.pos; p.z++; o.pos = p; }
+            for (int i = 0; i < data.markers.Count; i++) { var m = data.markers[i]; var p = m.pos; p.z++; m.pos = p; }
+        }
+
         static bool IsVoidCell(LevelData data, int x, int z)
         {
             for (int i = 0; i < data.terrain.Count; i++)

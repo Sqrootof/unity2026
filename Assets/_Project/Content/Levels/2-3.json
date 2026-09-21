@@ -1,6 +1,7 @@
 {
     "id": "2-3",
-    "name": "按钮与舱",
+    "name": "缤纷迷宫",
+    "hint": "",
     "schemaVersion": 1,
     "size": {
         "x": 7,
@@ -17,6 +18,7 @@
                 "y": 0,
                 "z": 4
             },
+            "slope": false,
             "dir": 0
         },
         {
@@ -26,6 +28,7 @@
                 "y": 0,
                 "z": 4
             },
+            "slope": false,
             "dir": 0
         },
         {
@@ -35,6 +38,7 @@
                 "y": 0,
                 "z": 3
             },
+            "slope": false,
             "dir": 0
         },
         {
@@ -44,6 +48,7 @@
                 "y": 0,
                 "z": 4
             },
+            "slope": false,
             "dir": 0
         }
     ],
@@ -104,7 +109,7 @@
                 "y": 1,
                 "z": 4
             },
-            "player": 0,
+            "player": 1,
             "color": "",
             "height": 1
         },
@@ -337,6 +342,28 @@
             },
             "player": -1,
             "color": "",
+            "height": 1
+        },
+        {
+            "type": "button",
+            "pos": {
+                "x": 2,
+                "y": 1,
+                "z": 1
+            },
+            "player": -1,
+            "color": "7",
+            "height": 1
+        },
+        {
+            "type": "unlock_wall",
+            "pos": {
+                "x": 2,
+                "y": 1,
+                "z": 0
+            },
+            "player": -1,
+            "color": "7",
             "height": 1
         }
     ],

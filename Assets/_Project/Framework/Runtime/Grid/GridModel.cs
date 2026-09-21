@@ -11,6 +11,7 @@ namespace Sokoban3D.Framework
     {
         public string type;
         public Int3 pos;
+        public int dir = -1;   // 坡度箱的攀爬朝向（0=+X 1=+Z 2=-X 3=-Z）；普通箱 = -1
     }
 
     public class GridModel
@@ -23,6 +24,7 @@ namespace Sokoban3D.Framework
         readonly int _d;
         readonly int[] _height;
         readonly string[] _surface;
+        readonly int[] _slopeDir;   // 坡朝向 0=+X 1=+Z 2=-X 3=-Z；非坡 = -1
         readonly bool[] _has;
         readonly int[] _extra;      // 当前存在的可解锁墙叠加高度
         readonly int _baseHeight;
@@ -50,6 +52,8 @@ namespace Sokoban3D.Framework
             _d = Mathf.Max(1, Size.z);
             _height = new int[_w * _d];
             _surface = new string[_w * _d];
+            _slopeDir = new int[_w * _d];
+            for (int i = 0; i < _slopeDir.Length; i++) _slopeDir[i] = -1;
             _has = new bool[_w * _d];
             _extra = new int[_w * _d];
             _baseHeight = data.baseHeight;
@@ -62,6 +66,7 @@ namespace Sokoban3D.Framework
                 _has[i] = true;
                 _height[i] = (t.type == "void") ? 0 : (t.pos.y + 1);
                 _surface[i] = t.type;
+                _slopeDir[i] = t.slope ? Mathf.Clamp(t.dir, 0, 3) : -1;
             }
 
             foreach (var m in data.markers)
@@ -79,7 +84,12 @@ namespace Sokoban3D.Framework
             foreach (var o in data.objects)
             {
                 var p = new Int3(o.pos.x, TerrainHeightAt(o.pos.x, o.pos.z), o.pos.z);
-                var box = new BoxState { type = o.type, pos = p };
+                var box = new BoxState
+                {
+                    type = o.type,
+                    pos = p,
+                    dir = (o.type == "slope_box") ? Mathf.Clamp(o.dir, 0, 3) : -1
+                };
                 Boxes.Add(box);
                 if (!_boxAt.ContainsKey(p)) _boxAt[p] = box;
             }
@@ -233,20 +243,89 @@ namespace Sokoban3D.Framework
             return HeightAt(x, z);
         }
 
-        // 可站立顶面：支撑面 + 该格箱子的 1 高（箱子顶 / 墙顶）
+        // 可站立顶面：地形 + 现存墙，再加上该格往上叠的箱子 / 角色（叠罗汉）
         public int TopAt(int x, int z)
         {
             if (!InXZ(x, z)) return 0;
-            return HeightAt(x, z) + (BoxAtXZ(x, z) ? 1 : 0);
+            int top = HeightAt(x, z);
+            for (int i = 0; i < Boxes.Count; i++)
+            {
+                var b = Boxes[i];
+                if (b.pos.x == x && b.pos.z == z && b.pos.y >= top) top = b.pos.y + 1;
+            }
+            foreach (var a in _actors)
+            {
+                if (a.x == x && a.z == z && a.y >= top) top = a.y + 1;
+            }
+            return top;
         }
 
-        public BoxState BoxStateAtXZ(int x, int z)
+        // 已弃用：改用 SupportBelow(x, z, y)。原来只排除"某个角色"，没排除它头顶那一坨，
+        // 导致"从目标格倒推回自己脚下"时被自己头顶的箱子垫高 → 点击寻路误报不可达。
+        // public int TopAtExcept(int x, int z, Int3 except) { ... }
+
+        // 该格在高度 y 之上还有没有东西（箱子 / 角色）→ 有就推不动（重量 ≥ 2）
+        public bool HasThingAbove(int x, int z, int y)
         {
             for (int i = 0; i < Boxes.Count; i++)
             {
-                if (Boxes[i].pos.x == x && Boxes[i].pos.z == z) return Boxes[i];
+                if (Boxes[i].pos.x == x && Boxes[i].pos.z == z && Boxes[i].pos.y > y) return true;
             }
-            return null;
+            foreach (var a in _actors)
+            {
+                if (a.x == x && a.z == z && a.y > y) return true;
+            }
+            return false;
+        }
+
+        // 高度 y 之下、最高的支撑面。
+        // 两处用法：① 箱子/角色下落时落到它上面；② "我脚下还剩什么"——高度 y 及以上的一切
+        // 都当作"会跟着我一起移动的整体"整体排除（角色 + 它头顶的箱子/角色）。
+        public int SupportBelow(int x, int z, int y)
+        {
+            if (!InXZ(x, z)) return 0;
+            int s = HeightAt(x, z);
+            for (int i = 0; i < Boxes.Count; i++)
+            {
+                var b = Boxes[i];
+                if (b.pos.x == x && b.pos.z == z && b.pos.y + 1 <= y && b.pos.y + 1 > s) s = b.pos.y + 1;
+            }
+            foreach (var a in _actors)
+            {
+                if (a.x == x && a.z == z && a.y + 1 <= y && a.y + 1 > s) s = a.y + 1;
+            }
+            return s;
+        }
+
+        // 该格最上面的箱子（叠了多个时返回最高的那个）
+        public BoxState BoxStateAtXZ(int x, int z)
+        {
+            BoxState best = null;
+            for (int i = 0; i < Boxes.Count; i++)
+            {
+                var b = Boxes[i];
+                if (b.pos.x != x || b.pos.z != z) continue;
+                if (best == null || b.pos.y > best.pos.y) best = b;
+            }
+            return best;
+        }
+
+        // 坡（地形）：返回坡朝向（0=+X 1=+Z 2=-X 3=-Z），非坡返回 -1
+        public int SlopeDirAt(int x, int z)
+        {
+            if (!InXZ(x, z)) return -1;
+            return _slopeDir[Index(x, z)];
+        }
+
+        // 坡度箱：返回它的攀爬朝向（0..3），该格不是坡度箱则返回 -1
+        public int SlopeBoxDirAt(int x, int z)
+        {
+            for (int i = 0; i < Boxes.Count; i++)
+            {
+                var b = Boxes[i];
+                if (b.pos.x == x && b.pos.z == z) return b.dir;
+            }
+            return -1;
         }
 
         public string SurfaceAt(int x, int z)
@@ -293,12 +372,24 @@ namespace Sokoban3D.Framework
             _boxAt[to] = box;
         }
 
+        // 该格是否有一个"贴着地面"的箱子（叠在箱子/角色上面的不算归位）
+        public bool HasGroundedBoxAt(int x, int z)
+        {
+            int ground = HeightAt(x, z);
+            for (int i = 0; i < Boxes.Count; i++)
+            {
+                var b = Boxes[i];
+                if (b.pos.x == x && b.pos.z == z && b.pos.y == ground) return true;
+            }
+            return false;
+        }
+
         public bool IsSolved()
         {
             foreach (var m in Markers)
             {
                 if (m.type != "target") continue;
-                if (!BoxAtXZ(m.pos.x, m.pos.z)) return false;
+                if (!HasGroundedBoxAt(m.pos.x, m.pos.z)) return false;
             }
             return true;
         }

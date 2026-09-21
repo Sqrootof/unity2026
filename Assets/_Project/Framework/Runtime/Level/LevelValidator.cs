@@ -47,9 +47,22 @@ namespace Sokoban3D.Framework
                     issues.Add(Cell(LevelIssueType.Error, "同一格有多个地形", t.pos));
                 }
                 if (t.type != "void") solidTerrain.Add(k);
+
+                // 坡：最低柱高 2（0~1 实心柱 + 1~2 坡度段），朝向 0~3
+                if (t.slope)
+                {
+                    if (t.pos.y < 1)
+                    {
+                        issues.Add(Cell(LevelIssueType.Error, "坡的柱高至少为 2", t.pos));
+                    }
+                    if (t.dir < 0 || t.dir > 3)
+                    {
+                        issues.Add(Cell(LevelIssueType.Error, "坡朝向非法", t.pos));
+                    }
+                }
             }
 
-            CheckMechanisms(data, issues, sx, sz, solidTerrain);
+            CheckMechanisms(data, issues, sx, sz, allTerrain, solidTerrain);
 
             // 出生点
             var spawns = new List<MarkerEntry>();
@@ -67,9 +80,16 @@ namespace Sokoban3D.Framework
                 var seen = new HashSet<int>();
                 for (int i = 0; i < spawns.Count; i++)
                 {
-                    if (!seen.Add(spawns[i].player))
+                    int idx = spawns[i].player;
+                    if (idx < 1 || idx > SpawnColors.Count)
                     {
-                        issues.Add(Cell(LevelIssueType.Warning, "出生点玩家编号重复：" + spawns[i].player, spawns[i].pos));
+                        issues.Add(Cell(LevelIssueType.Error,
+                            "出生点编号越界（应为 1~" + SpawnColors.Count + "）：" + idx, spawns[i].pos));
+                        continue;
+                    }
+                    if (!seen.Add(idx))
+                    {
+                        issues.Add(Cell(LevelIssueType.Error, "出生点编号重复：" + idx, spawns[i].pos));
                     }
                 }
             }
@@ -126,7 +146,8 @@ namespace Sokoban3D.Framework
             return issues;
         }
 
-        static void CheckMechanisms(LevelData data, List<LevelIssue> issues, int sx, int sz, HashSet<long> solidTerrain)
+        static void CheckMechanisms(LevelData data, List<LevelIssue> issues, int sx, int sz,
+                                    HashSet<long> anyTerrain, HashSet<long> solidTerrain)
         {
             for (int i = 0; i < data.objects.Count; i++)
             {
@@ -135,7 +156,7 @@ namespace Sokoban3D.Framework
                 {
                     issues.Add(Cell(LevelIssueType.Error, "机关越界（" + o.type + "）", o.pos));
                 }
-                else if (!HasSupport(o.pos.x, o.pos.z, solidTerrain, data.baseHeight))
+                else if (!HasSupport(o.pos.x, o.pos.z, anyTerrain, solidTerrain, data.baseHeight))
                 {
                     issues.Add(Cell(LevelIssueType.Error, "机关悬空，没有支撑（" + o.type + "）", o.pos));
                 }
@@ -148,16 +169,18 @@ namespace Sokoban3D.Framework
                 {
                     issues.Add(Cell(LevelIssueType.Error, "机关越界（" + m.type + "）", m.pos));
                 }
-                else if (!HasSupport(m.pos.x, m.pos.z, solidTerrain, data.baseHeight))
+                else if (!HasSupport(m.pos.x, m.pos.z, anyTerrain, solidTerrain, data.baseHeight))
                 {
                     issues.Add(Cell(LevelIssueType.Error, "机关悬空，没有支撑（" + m.type + "）", m.pos));
                 }
             }
         }
 
-        static bool HasSupport(int x, int z, HashSet<long> solidTerrain, int baseHeight)
+        // 该格有显式地形 → 只看它是不是实心；否则看隐含底面高度
+        static bool HasSupport(int x, int z, HashSet<long> anyTerrain, HashSet<long> solidTerrain, int baseHeight)
         {
-            if (solidTerrain.Contains(Key(x, z))) return true;
+            long k = Key(x, z);
+            if (anyTerrain.Contains(k)) return solidTerrain.Contains(k);
             return baseHeight > 0;
         }
 

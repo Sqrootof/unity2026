@@ -1,0 +1,109 @@
+{
+    "id": "3-1",
+    "name": "多角色",
+    "hint": "F切换操控的角色",
+    "schemaVersion": 1,
+    "size": {
+        "x": 5,
+        "y": 2,
+        "z": 5
+    },
+    "baseHeight": 1,
+    "baseMaterial": "gray_light",
+    "terrain": [
+        {
+            "type": "void",
+            "pos": {
+                "x": 2,
+                "y": 0,
+                "z": 3
+            },
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 2,
+                "y": 0,
+                "z": 2
+            },
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 2,
+                "y": 0,
+                "z": 1
+            },
+            "dir": 0
+        }
+    ],
+    "objects": [
+        {
+            "type": "box",
+            "pos": {
+                "x": 1,
+                "y": 1,
+                "z": 2
+            },
+            "dir": 0
+        },
+        {
+            "type": "box",
+            "pos": {
+                "x": 3,
+                "y": 1,
+                "z": 2
+            },
+            "dir": 0
+        }
+    ],
+    "markers": [
+        {
+            "type": "spawn",
+            "pos": {
+                "x": 1,
+                "y": 1,
+                "z": 0
+            },
+            "player": 1,
+            "color": "",
+            "height": 1
+        },
+        {
+            "type": "spawn",
+            "pos": {
+                "x": 3,
+                "y": 1,
+                "z": 0
+            },
+            "player": 2,
+            "color": "",
+            "height": 1
+        },
+        {
+            "type": "target",
+            "pos": {
+                "x": 1,
+                "y": 1,
+                "z": 4
+            },
+            "player": -1,
+            "color": "",
+            "height": 1
+        },
+        {
+            "type": "target",
+            "pos": {
+                "x": 3,
+                "y": 1,
+                "z": 4
+            },
+            "player": -1,
+            "color": "",
+            "height": 1
+        }
+    ],
+    "links": []
+}

@@ -61,7 +61,8 @@ namespace Sokoban3D.Framework
     public class LevelData
     {
         public string id = "1-1";
-        public string name = "";
+        public string name = "";   // 关卡名称（编辑器可改）
+        public string hint = "";   // 关卡提示（游玩态显示在左下角，可含 \n 换行）
         public int schemaVersion = 1;
         public Int3 size = new Int3(1, 1, 1);
 
@@ -78,16 +79,19 @@ namespace Sokoban3D.Framework
     [Serializable]
     public class TerrainEntry
     {
-        // "floor" 地板 | "wall" 墙 | "void" 虚空 | 第四章加 "slope"
-        public string type = "floor";
+        // 材质：gray_light 浅灰 | gray_dark 深灰 | black 黑 | "void" 虚空 | 可扩充
+        public string type = "gray_light";
         public Int3 pos = new Int3(0, 0, 0);
-        public int dir = 0; // 朝向：0=+x, 1=+z, 2=-x, 3=-z（只有坡用，第一章恒为 0）
+
+        // 坡：true 时长这样一根柱子顶部 1 格削成斜面（柱高至少 2），朝向见 dir
+        public bool slope;
+        public int dir = 0; // 坡朝向：0=+x, 1=+z, 2=-x, 3=-z（非坡恒为 0）
     }
 
     [Serializable]
     public class ObjectEntry
     {
-        // "box" 箱子 | "slope_box" 坡度箱（第四章）
+        // "box" 箱子 | 可扩充（坡是地形变体，见 TerrainEntry.slope）
         public string type = "box";
         public Int3 pos = new Int3(0, 0, 0);
         public int dir = 0;
@@ -99,8 +103,8 @@ namespace Sokoban3D.Framework
         // "spawn" 出生点 | "target" 抵达点 | "button" 按钮（第二章）
         public string type = "target";
         public Int3 pos = new Int3(0, 0, 0);
-        public int player = -1; // 只有 spawn 用：0=第一个角色
-        public string color = ""; // 机器颜色（整数），如 "1"；按钮/可解锁墙用
+        public int player = -1;   // 只有 spawn 用：出生点编号 1..N（决定角色颜色 / 初始操控）
+        public string color = ""; // 机器颜色（整数），如 "1"；按钮/可解锁墙用；主菜单入口也用（进度色）
         public int height = 1;    // 可解锁墙的高度
     }
 
