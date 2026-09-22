@@ -140,6 +140,16 @@
             },
             "slope": false,
             "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 4,
+                "y": 0,
+                "z": 4
+            },
+            "slope": false,
+            "dir": 0
         }
     ],
     "objects": [
@@ -252,7 +262,7 @@
         {
             "type": "spawn",
             "pos": {
-                "x": 4,
+                "x": 5,
                 "y": 1,
                 "z": 4
             },

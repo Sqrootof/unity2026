@@ -81,6 +81,16 @@ namespace Sokoban3D.Framework
             orthographicSize = _initOrthoSize;
         }
 
+        // 顺时针 / 逆时针转 90°（+1 / -1）。复用"松手吸附"那套平滑，连点会叠加到下一次的 90°。
+        public void RotateStep(int dir)
+        {
+            float baseYaw = IsRotating ? _targetYaw : Mathf.Round(yaw / 90f) * 90f;
+            _targetYaw = baseYaw + dir * 90f;
+            _snapping = true;
+            IsRotating = true;
+            _yawVelocity = 0f;
+        }
+
         public void ToggleProjection()
         {
             if (_switching || Cam == null) return;

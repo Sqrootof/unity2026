@@ -1,12 +1,12 @@
 {
-    "id": "4-3",
-    "name": "码头工人",
+    "id": "4-5",
+    "name": "理科综合",
     "hint": "",
     "schemaVersion": 1,
     "size": {
         "x": 7,
         "y": 2,
-        "z": 5
+        "z": 8
     },
     "baseHeight": 1,
     "baseMaterial": "gray_light",
@@ -14,28 +14,158 @@
         {
             "type": "gray_dark",
             "pos": {
-                "x": 1,
-                "y": 2,
-                "z": 0
+                "x": 2,
+                "y": 1,
+                "z": 1
             },
-            "slope": false,
+            "slope": true,
             "dir": 0
         },
         {
-            "type": "gray_dark",
+            "type": "void",
             "pos": {
-                "x": 1,
-                "y": 2,
+                "x": 0,
+                "y": 0,
                 "z": 1
             },
             "slope": false,
             "dir": 0
         },
         {
-            "type": "gray_dark",
+            "type": "void",
+            "pos": {
+                "x": 0,
+                "y": 0,
+                "z": 2
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 0,
+                "y": 0,
+                "z": 3
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 0,
+                "y": 0,
+                "z": 4
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 0,
+                "y": 0,
+                "z": 5
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
             "pos": {
                 "x": 1,
-                "y": 2,
+                "y": 0,
+                "z": 5
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 2,
+                "y": 0,
+                "z": 5
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 6,
+                "y": 0,
+                "z": 5
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 3,
+                "y": 1,
+                "z": 6
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 2,
+                "y": 1,
+                "z": 6
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 0,
+                "y": 0,
+                "z": 7
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 0,
+                "y": 0,
+                "z": 6
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 1,
+                "y": 0,
+                "z": 6
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 1,
+                "y": 0,
+                "z": 7
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 6,
+                "y": 0,
                 "z": 2
             },
             "slope": false,
@@ -44,8 +174,18 @@
         {
             "type": "gray_dark",
             "pos": {
-                "x": 1,
-                "y": 2,
+                "x": 3,
+                "y": 1,
+                "z": 7
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "gray_dark",
+            "pos": {
+                "x": 2,
+                "y": 1,
                 "z": 3
             },
             "slope": false,
@@ -54,38 +194,8 @@
         {
             "type": "gray_dark",
             "pos": {
-                "x": 1,
-                "y": 2,
-                "z": 4
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
                 "x": 2,
-                "y": 2,
-                "z": 0
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
-                "x": 2,
-                "y": 2,
-                "z": 1
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
-                "x": 2,
-                "y": 2,
+                "y": 1,
                 "z": 2
             },
             "slope": false,
@@ -94,48 +204,8 @@
         {
             "type": "gray_dark",
             "pos": {
-                "x": 2,
-                "y": 2,
-                "z": 3
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
-                "x": 2,
-                "y": 2,
-                "z": 4
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
-                "x": 3,
-                "y": 2,
-                "z": 0
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
-                "x": 3,
-                "y": 2,
-                "z": 1
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
-                "x": 3,
-                "y": 2,
+                "x": 5,
+                "y": 1,
                 "z": 2
             },
             "slope": false,
@@ -144,69 +214,39 @@
         {
             "type": "gray_dark",
             "pos": {
-                "x": 3,
-                "y": 2,
-                "z": 3
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
-                "x": 3,
-                "y": 2,
-                "z": 4
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
-                "x": 0,
-                "y": 2,
-                "z": 0
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
-                "x": 0,
-                "y": 2,
-                "z": 1
-            },
-            "slope": false,
-            "dir": 0
-        },
-        {
-            "type": "gray_dark",
-            "pos": {
-                "x": 0,
+                "x": 4,
                 "y": 2,
                 "z": 2
             },
-            "slope": false,
-            "dir": 0
+            "slope": true,
+            "dir": 2
         },
         {
             "type": "gray_dark",
             "pos": {
-                "x": 0,
-                "y": 2,
+                "x": 5,
+                "y": 1,
                 "z": 3
             },
             "slope": false,
             "dir": 0
         },
         {
-            "type": "gray_dark",
+            "type": "void",
             "pos": {
-                "x": 0,
-                "y": 2,
+                "x": 2,
+                "y": 0,
                 "z": 4
+            },
+            "slope": false,
+            "dir": 0
+        },
+        {
+            "type": "void",
+            "pos": {
+                "x": 2,
+                "y": 0,
+                "z": 7
             },
             "slope": false,
             "dir": 0
@@ -217,127 +257,36 @@
             "type": "box",
             "pos": {
                 "x": 2,
-                "y": 3,
-                "z": 2
-            },
-            "dir": 0
-        },
-        {
-            "type": "box",
-            "pos": {
-                "x": 3,
-                "y": 3,
-                "z": 0
-            },
-            "dir": 0
-        },
-        {
-            "type": "box",
-            "pos": {
-                "x": 3,
-                "y": 3,
-                "z": 4
-            },
-            "dir": 0
-        },
-        {
-            "type": "box",
-            "pos": {
-                "x": 1,
-                "y": 3,
-                "z": 0
-            },
-            "dir": 0
-        },
-        {
-            "type": "box",
-            "pos": {
-                "x": 1,
-                "y": 3,
-                "z": 1
-            },
-            "dir": 0
-        },
-        {
-            "type": "box",
-            "pos": {
-                "x": 1,
-                "y": 3,
+                "y": 2,
                 "z": 3
             },
             "dir": 0
         },
         {
-            "type": "box",
+            "type": "slope_box",
             "pos": {
-                "x": 1,
-                "y": 3,
+                "x": 4,
+                "y": 1,
                 "z": 4
             },
-            "dir": 0
+            "dir": 3
+        },
+        {
+            "type": "slope_box",
+            "pos": {
+                "x": 3,
+                "y": 2,
+                "z": 6
+            },
+            "dir": 2
         }
     ],
     "markers": [
         {
-            "type": "target",
-            "pos": {
-                "x": 6,
-                "y": 1,
-                "z": 0
-            },
-            "player": -1,
-            "color": "",
-            "height": 1
-        },
-        {
-            "type": "target",
-            "pos": {
-                "x": 6,
-                "y": 1,
-                "z": 1
-            },
-            "player": -1,
-            "color": "",
-            "height": 1
-        },
-        {
-            "type": "target",
-            "pos": {
-                "x": 6,
-                "y": 1,
-                "z": 2
-            },
-            "player": -1,
-            "color": "",
-            "height": 1
-        },
-        {
-            "type": "target",
-            "pos": {
-                "x": 6,
-                "y": 1,
-                "z": 3
-            },
-            "player": -1,
-            "color": "",
-            "height": 1
-        },
-        {
-            "type": "target",
-            "pos": {
-                "x": 6,
-                "y": 1,
-                "z": 4
-            },
-            "player": -1,
-            "color": "",
-            "height": 1
-        },
-        {
             "type": "spawn",
             "pos": {
-                "x": 0,
-                "y": 3,
+                "x": 1,
+                "y": 1,
                 "z": 1
             },
             "player": 1,
@@ -347,13 +296,24 @@
         {
             "type": "spawn",
             "pos": {
-                "x": 0,
-                "y": 3,
-                "z": 3
+                "x": 2,
+                "y": 1,
+                "z": 0
             },
             "player": 2,
             "color": "",
             "height": 1
+        },
+        {
+            "type": "unlock_wall",
+            "pos": {
+                "x": 3,
+                "y": 1,
+                "z": 2
+            },
+            "player": -1,
+            "color": "1",
+            "height": 2
         },
         {
             "type": "target",
@@ -369,12 +329,78 @@
         {
             "type": "target",
             "pos": {
-                "x": 5,
+                "x": 3,
                 "y": 1,
                 "z": 4
             },
             "player": -1,
             "color": "",
+            "height": 1
+        },
+        {
+            "type": "target",
+            "pos": {
+                "x": 5,
+                "y": 1,
+                "z": 7
+            },
+            "player": -1,
+            "color": "",
+            "height": 1
+        },
+        {
+            "type": "button",
+            "pos": {
+                "x": 3,
+                "y": 1,
+                "z": 0
+            },
+            "player": -1,
+            "color": "1",
+            "height": 1
+        },
+        {
+            "type": "unlock_wall",
+            "pos": {
+                "x": 3,
+                "y": 1,
+                "z": 3
+            },
+            "player": -1,
+            "color": "1",
+            "height": 1
+        },
+        {
+            "type": "button",
+            "pos": {
+                "x": 4,
+                "y": 1,
+                "z": 5
+            },
+            "player": -1,
+            "color": "3",
+            "height": 1
+        },
+        {
+            "type": "unlock_wall",
+            "pos": {
+                "x": 6,
+                "y": 1,
+                "z": 4
+            },
+            "player": -1,
+            "color": "3",
+            "height": 1
+        },
+        {
+            "type": "unlock_wall",
+            "pos": {
+                "x": 1,
+                "y": 1,
+                "z": 4
+            },
+            "player": -1,
+            "color": "3",
             "height": 1
         }
     ],

@@ -75,6 +75,56 @@ namespace Sokoban3D.Framework
             if (cameraController != null) cameraController.ResetView();
         }
 
+        // 顺时针 / 逆时针 90°（+1 / -1）
+        public void RotateCameraStep(int dir)
+        {
+            if (cameraController != null) cameraController.RotateStep(dir);
+        }
+
+        // ---------- 窗口模式 ----------
+        // 只动"全屏模式"这一项：全屏窗口 ⇄ 窗口化。分辨率交给外部（Player Settings / 玩家）控制，这里不碰。
+        // 已弃用（按你的要求全部作废）：
+        // const int WindowedW = 1600;
+        // const int WindowedH = 900;
+        // ... 切窗口化时设 1600x900、切全屏时设显示器原生分辨率、以及最小尺寸限制 ...
+
+        public bool IsFullscreenWindow { get { return Screen.fullScreenMode != FullScreenMode.Windowed; } }
+
+        public void ToggleWindowMode()
+        {
+            if (IsFullscreenWindow)
+            {
+                // 切回窗口化：还原"上次切全屏之前"的窗口尺寸；没记过就用 1600x900 兜底
+                int w = SaveSystem.WindowedW > 0 ? SaveSystem.WindowedW : 1600;
+                int h = SaveSystem.WindowedH > 0 ? SaveSystem.WindowedH : 900;
+                Screen.SetResolution(w, h, FullScreenMode.Windowed);
+            }
+            else
+            {
+                // 切全屏窗口：① 先记住当前窗口尺寸（写本地存档）② 再用显示器数据适配
+                if (SaveSystem.RememberWindowedSize(Screen.width, Screen.height)) SaveSystem.Save();
+                Screen.SetResolution(Display.main.systemWidth, Display.main.systemHeight, FullScreenMode.FullScreenWindow);
+            }
+        }
+
+        // 已弃用：原先想在"窗口化"时强制最小尺寸 480x270。
+        // 实测 Unity 的窗口没有 min size 机制（每帧 SetResolution 夹尺寸不起作用），全部注释掉。
+        // int _lastClampW, _lastClampH;
+        //
+        // void ClampWindowedSize()
+        // {
+        //     if (Screen.fullScreenMode != FullScreenMode.Windowed) return;
+        //     if (Screen.width >= MinWinW && Screen.height >= MinWinH) return;
+        //
+        //     int w = Mathf.Max(MinWinW, Screen.width);
+        //     int h = Mathf.Max(MinWinH, Screen.height);
+        //     if (w == _lastClampW && h == _lastClampH) return;
+        //
+        //     _lastClampW = w;
+        //     _lastClampH = h;
+        //     Screen.SetResolution(w, h, FullScreenMode.Windowed);
+        // }
+
         // 通关时算一次最优步数——已注释（求解只保留在编辑器）
         // void ComputeOptimal()
         // {
@@ -105,6 +155,7 @@ namespace Sokoban3D.Framework
         class Snapshot
         {
             public readonly List<Int3> players = new List<Int3>();
+            public int active;       // 撤销要连"当前操控的是哪个角色"一起还原
             public bool solved;
             public int steps;
             // public int pushes;   // 推数已弃用
@@ -117,6 +168,7 @@ namespace Sokoban3D.Framework
             public int index;      // 出生点编号 1..N
             public Int3 cell;      // 脚下格
             public GridMover mover;
+            public GameObject mark;     // 脚下"当前操控"底座（薄扁方块）
             public Transform tr;
         }
 
@@ -177,6 +229,9 @@ namespace Sokoban3D.Framework
         {
             SaveSystem.Load();   // 开游戏读一次存档（进内存缓存）
 
+            // 关卡改为从 Resources/Levels 动态读取，目录资产只是壳；没有就现造一个，保证后续调用不为空
+            if (catalog == null) catalog = ScriptableObject.CreateInstance<LevelCatalog>();
+
             if (GetComponent<LevelHud>() == null) gameObject.AddComponent<LevelHud>();
             if (GetComponent<ReachHighlighter>() == null) gameObject.AddComponent<ReachHighlighter>();
             if (GetComponent<Sfx>() == null) gameObject.AddComponent<Sfx>();         // 音效接口（场景里已有则用它的）
@@ -212,7 +267,7 @@ namespace Sokoban3D.Framework
         void LogLevel()
         {
             string name = builder != null && builder.levelFile != null ? builder.levelFile.name : "?";
-            Debug.Log("[LevelManager] 关卡 " + (_levelIndex + 1) + "/" + (catalog != null ? catalog.Count : 1) + " : " + name);
+// [已注释]             Debug.Log("[LevelManager] 关卡 " + (_levelIndex + 1) + "/" + (catalog != null ? catalog.Count : 1) + " : " + name);
         }
 
         public void LoadLevel(int index)
@@ -265,7 +320,7 @@ namespace Sokoban3D.Framework
             builder.hideSpawnMarker = true;   // 主菜单不画出生点底座
             BuildFromData(data);
 
-            Debug.Log("[LevelManager] 主菜单：共 " + n + " 个入口，走到上排入口格按 F 进入对应关卡");
+// [已注释]             Debug.Log("[LevelManager] 主菜单：共 " + n + " 个入口，走到上排入口格按 F 进入对应关卡");
         }
 
         // 从关卡返回主菜单：出生在刚玩那关入口的下方一格
@@ -277,7 +332,7 @@ namespace Sokoban3D.Framework
         public void NextLevel()
         {
             if (HasNextLevel) LoadLevel(_levelIndex + 1);
-            else Debug.Log("[LevelManager] 已是最后一关");
+// [已注释]             else Debug.Log("[LevelManager] 已是最后一关");
         }
 
         // 不推箱子的前提下，当前角色能走到的所有格子（含起点）
@@ -312,7 +367,7 @@ namespace Sokoban3D.Framework
         {
             if (builder == null)
             {
-                Debug.LogError("[LevelManager] 没有 LevelBuilder");
+// [已注释]                 Debug.LogError("[LevelManager] 没有 LevelBuilder");
                 return;
             }
 
@@ -327,7 +382,7 @@ namespace Sokoban3D.Framework
         {
             if (builder == null || data == null)
             {
-                Debug.LogError("[LevelManager] 没有 LevelBuilder 或数据为空");
+// [已注释]                 Debug.LogError("[LevelManager] 没有 LevelBuilder 或数据为空");
                 return;
             }
 
@@ -371,7 +426,7 @@ namespace Sokoban3D.Framework
         {
             Sfx.Play(SfxId.Reset);
             Build();
-            Debug.Log("[LevelManager] 重置");
+// [已注释]             Debug.Log("[LevelManager] 重置");
         }
 
         // 每个出生点生成一个角色，按编号升序；默认操控编号最小的
@@ -419,16 +474,42 @@ namespace Sokoban3D.Framework
                     pv.index = idx;
                 }
 
+                // 脚下底座：和原来的出生点底座一样（薄扁方块、同角色颜色），只有"当前操控"那个显示。
+                // 挂在角色根节点下 → 移动时跟着插值走；去掉 Collider，避免抢角色的点击判定。
+                var markGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                markGo.name = "FootBase";
+                var markCol = markGo.GetComponent<Collider>();
+                if (markCol != null) Destroy(markCol);
+                markGo.transform.SetParent(go.transform, false);
+
+                // 注意：角色根节点在"格中心"（脚下 + 0.5 格），所以贴地要减掉半格再加自身半厚
+                float mh = s * 0.10f;                                   // 厚度 0.1 格
+                markGo.transform.localScale = new Vector3(s * 0.80f, mh, s * 0.80f);   // 边长 0.8 格
+                markGo.transform.localPosition = new Vector3(0f, -s * 0.5f + mh * 0.5f, 0f);
+
+                var markRend = markGo.GetComponent<Renderer>();
+                if (markRend != null) markRend.sharedMaterial = builder.SolidMaterial(SpawnColors.Get(idx));
+
                 var mover = go.AddComponent<GridMover>();
                 mover.duration = moveDuration;
 
-                var ch = new Character { index = idx, cell = spawns[i].pos, mover = mover, tr = go.transform };
+                var ch = new Character { index = idx, cell = spawns[i].pos, mover = mover, tr = go.transform, mark = markGo };
                 mover.SnapTo(PlayerWorld(ch.cell));
                 _chars.Add(ch);
             }
 
             _active = 0;
+            RefreshActiveMark();
             if (cameraController != null && _playerTransform != null) cameraController.target = _playerTransform;
+        }
+
+        // 只显示"当前操控角色"脚下的底座
+        void RefreshActiveMark()
+        {
+            for (int i = 0; i < _chars.Count; i++)
+            {
+                if (_chars[i].mark != null) _chars[i].mark.SetActive(i == _active);
+            }
         }
 
         public int CharacterCount { get { return _chars.Count; } }
@@ -486,6 +567,9 @@ namespace Sokoban3D.Framework
 
         void SetActive(int i)
         {
+            // 切人算一次"完整操作"但不加步数 → 也压进撤销栈（快照里含 _active，撤销能切回去）
+            _history.Add(Capture());
+
             _active = Mathf.Clamp(i, 0, _chars.Count - 1);
             _autoWalking = false;      // 切人时取消自动行走
             _holding = false;
@@ -511,9 +595,14 @@ namespace Sokoban3D.Framework
 
         void Update()
         {
-            // 标记是否在移动无关，必须每帧跑（否则移动时图标上浮会卡住）
+            // 与是否在移动无关，必须每帧跑（否则移动时图标上浮会卡住）
             UpdateMark(_failMark);
             UpdateMark(_okMark);
+
+            // 操控角色可能因为撤销 / 进关 / 重置而变（所有切换路径都过这里，免得漏）
+            RefreshActiveMark();
+
+            // ClampWindowedSize();   // 已弃用：窗口没有 min size 机制，实测无效
 
             // 主菜单双击进入：必须在 _busy 之前判（自动行走时 _busy 常为 true，鼠标按下会被吞掉）
             if (IsMenu && Input.GetMouseButtonDown(0) && TryDoubleClickEnter()) return;
@@ -786,7 +875,7 @@ namespace Sokoban3D.Framework
             if (m != null) return m;
             if (TMP_Settings.defaultFontAsset == null)
             {
-                Debug.LogWarning("[LevelManager] 未导入 TMP Essential Resources，无法显示点击标记");
+// [已注释]                 Debug.LogWarning("[LevelManager] 未导入 TMP Essential Resources，无法显示点击标记");
                 return null;
             }
 
@@ -908,43 +997,61 @@ namespace Sokoban3D.Framework
             Int3 flat = _playerCell + dir;                 // 同层邻格（y 不变）
             if (!Model.InXZ(flat.x, flat.z)) return false;
 
-            int top = Model.TopAt(flat.x, flat.z);         // 顶面（含箱子 / 墙 / 叠上去的箱子与角色）
-            if (top <= 0) return false;                    // 虚空
+            int py = _playerCell.y;
+            int colTop = Model.TopAt(flat.x, flat.z);      // 整列顶（含箱子 / 墙 / 叠上去的箱子与角色）
+            if (colTop <= 0) return false;                 // 虚空
 
-            // 坡：沿坡脚方向 + 与坡脚同高 → 上坡（落到坡顶）
-            // 其余情况（其它三面 / 高度不对 / 坡上有箱）按"实心柱"交给下面的常规规则
-            int sd = Model.SlopeDirAt(flat.x, flat.z);
-            if (sd >= 0
-                && Model.BoxStateAtXZ(flat.x, flat.z) == null
-                && sd == SlopeDir.Index(dir)
-                && _playerCell.y == top - 1)
+            int dirIdx = SlopeDir.Index(dir);
+            int groundTop = Model.HeightAt(flat.x, flat.z);        // 地形 + 墙（不含箱子/角色）
+            int terrSlopeDir = Model.SlopeDirAt(flat.x, flat.z);   // 地形坡朝向
+            BoxState boxAtMyLevel = Model.BoxStateAtLevel(flat.x, flat.z, py);   // 同层正对着的那个箱子
+
+            // "坡顶上站着的箱子"：地形坡看它的坡顶，坡度箱看它自己的上一层
+            BoxState boxOnTop = null;
+            if (terrSlopeDir >= 0) boxOnTop = Model.BoxStateAtLevel(flat.x, flat.z, groundTop);
+            else if (boxAtMyLevel != null && boxAtMyLevel.dir >= 0) boxOnTop = Model.BoxStateAtLevel(flat.x, flat.z, boxAtMyLevel.pos.y + 1);
+
+            // "顺着坡进入"：地形坡的坡脚侧，或坡度箱的坡面侧
+            bool alongTerrainSlope = terrSlopeDir >= 0 && terrSlopeDir == dirIdx && py == groundTop - 1;
+            bool alongSlopeBox = boxAtMyLevel != null && boxAtMyLevel.dir >= 0 && boxAtMyLevel.dir == dirIdx;
+
+            // ① 坡顶/坡度箱顶上站着箱子 + 顺着坡进入 → 继续把那个箱子往前推（推的是坡上那个，不是坡本身）
+            if (boxOnTop != null && (alongTerrainSlope || alongSlopeBox)
+                && !Model.HasThingAbove(flat.x, flat.z, boxOnTop.pos.y))
             {
-                ClimbTo(flat, top);
+                if (TryPushBoxAt(flat, dir, boxOnTop)) return true;
+            }
+
+            // ② 地形坡：坡脚 + 坡上没站箱子 → 上坡（落到坡顶）
+            if (alongTerrainSlope && boxAtMyLevel == null && boxOnTop == null)
+            {
+                ClimbTo(flat, groundTop);
                 return true;
             }
 
-            // 坡度箱：从坡面那一侧进入 → 爬到箱顶（不可推）；其余三面按常规箱子处理
-            int sbd = Model.SlopeBoxDirAt(flat.x, flat.z);
-            if (sbd >= 0 && sbd == SlopeDir.Index(dir) && _playerCell.y == top - 1)
+            // ③ 同层正对着的箱子：上面压着东西 → 不动；是坡度箱且坡面侧 → 上坡；否则推
+            if (boxAtMyLevel != null)
             {
-                ClimbTo(flat, top);
-                return true;
+                if (Model.HasThingAbove(flat.x, flat.z, boxAtMyLevel.pos.y)) return false;
+                if (boxAtMyLevel.dir >= 0 && boxAtMyLevel.dir == dirIdx)
+                {
+                    ClimbTo(flat, py + 1);
+                    return true;
+                }
+                if (TryPushBoxAt(flat, dir, boxAtMyLevel)) return true;
             }
-
-            // 前方有箱子 → 试推（箱子底面与脚下齐平；坡上有箱的特例也在里面）
-            if (Model.BoxStateAtXZ(flat.x, flat.z) != null && TryPushBoxAt(flat, dir)) return true;
 
             // 别的角色挡路；只有"落到他头顶"才允许（叠罗汉）
-            if (OtherCharAt(flat) && top > _playerCell.y) return false;
+            if (OtherCharAt(flat) && colTop > py) return false;
 
             // 更高（推不动 / 墙 / 叠得太高）→ 不动
-            if (top > _playerCell.y) return false;
+            if (colTop > py) return false;
 
             // 齐平（含踩上箱子顶 / 墙顶 / 叠层的顶）或更低（掉下去）
             _history.Add(Capture());
-            _playerMover.duration = top < _playerCell.y ? fallDuration : moveDuration;
-            Sfx.Play(top < _playerCell.y ? SfxId.Fall : SfxId.Move);
-            ApplyPlayerStep(new Int3(flat.x, top, flat.z));
+            _playerMover.duration = colTop < py ? fallDuration : moveDuration;
+            Sfx.Play(colTop < py ? SfxId.Fall : SfxId.Move);
+            ApplyPlayerStep(new Int3(flat.x, colTop, flat.z));
             return true;
         }
 
@@ -957,23 +1064,28 @@ namespace Sokoban3D.Framework
             ApplyPlayerStep(new Int3(flat.x, top, flat.z));
         }
 
-        // 把 flat 处的箱子朝 dir 推一格；成功返回 true
+        // 把 flat 处指定的箱子朝 dir 推一格；成功返回 true。
+        // 注意：box 必须是"与玩家同层正对着的那个"（堆叠时不能拿整列最上面那个），由 TryStep 选好传进来。
         // 坡与普通箱子同规则：箱子也能上坡（沿坡朝向推 + 箱子与坡脚同高 → 上到坡顶），也照常掉落
-        bool TryPushBoxAt(Int3 flat, Int3 dir)
+        bool TryPushBoxAt(Int3 flat, Int3 dir, BoxState box)
         {
-            var box = Model.BoxStateAtXZ(flat.x, flat.z);   // 该格最上面的箱子
             if (box == null) return false;
 
-            // 箱子上面还压着东西（箱子 / 角色）→ 重量 ≥ 2，推不动
+            // 箱子上面还压着东西（箱子 / 角色）→ 重量 ≥ 2，推不动（TryStep 已判过，这里兜底）
             if (Model.HasThingAbove(flat.x, flat.z, box.pos.y)) return false;
 
             int slopeHere = Model.SlopeDirAt(flat.x, flat.z);
             bool boxOnSlope = slopeHere >= 0;
 
-            // 常规：箱子与玩家同高；特例：箱子在坡上、玩家在坡脚、且顺着坡推（推完玩家也爬上坡顶）
+            // 常规：箱子底面与脚下齐平；
+            // 特例：箱子站在"地形坡顶"或"坡度箱顶"（比玩家高 1 层），玩家在坡脚/坡面侧、顺着坡推
             if (box.pos.y != _playerCell.y)
             {
-                if (!boxOnSlope || slopeHere != SlopeDir.Index(dir) || box.pos.y != _playerCell.y + 1) return false;
+                bool viaTerrain = boxOnSlope && slopeHere == SlopeDir.Index(dir) && box.pos.y == _playerCell.y + 1;
+                var below = Model.BoxStateAtLevel(flat.x, flat.z, _playerCell.y);
+                bool viaSlopeBox = below != null && below.dir >= 0 && below.dir == SlopeDir.Index(dir)
+                                   && box.pos.y == _playerCell.y + 1;
+                if (!viaTerrain && !viaSlopeBox) return false;
             }
 
             Int3 beyond = flat + dir;
@@ -993,9 +1105,20 @@ namespace Sokoban3D.Framework
             }
             else
             {
-                boxToY = Model.TopAt(beyond.x, beyond.z);                          // 含该格已有的箱子/角色
-                if (boxToY <= 0) return false;                                     // 虚空
-                if (boxToY > box.pos.y) return false;                              // 更高推不动 / 撞墙
+                int bTop = Model.TopAt(beyond.x, beyond.z);                        // 含该格已有的箱子/角色
+                // 前方是**坡度箱**、且顺着它的坡面推（箱子与它同层、方向一致、它上面没压东西）
+                // → 推上它自己的顶（和地形坡同理）
+                var sbox = Model.BoxStateAtLevel(beyond.x, beyond.z, box.pos.y);
+                if (sbox != null && sbox.dir >= 0 && sbox.dir == SlopeDir.Index(dir) && bTop == sbox.pos.y + 1)
+                {
+                    boxToY = sbox.pos.y + 1;
+                }
+                else
+                {
+                    boxToY = bTop;
+                    if (boxToY <= 0) return false;                                 // 虚空
+                    if (boxToY > box.pos.y) return false;                          // 更高推不动 / 撞墙
+                }
             }
 
             // 落点确实被同高度箱子占着 → 推不动
@@ -1003,6 +1126,7 @@ namespace Sokoban3D.Framework
             if (occupant != null && occupant.pos.y == boxToY) return false;
 
             Int3 boxTo = new Int3(beyond.x, boxToY, beyond.z);
+            int boxOldY = box.pos.y;               // 必须在 MoveBox 之前记下（下面"角色跟不跟着上"要用原高度）
             _history.Add(Capture());
 
             bool fell = boxTo.y < box.pos.y;
@@ -1018,13 +1142,10 @@ namespace Sokoban3D.Framework
 
             Sfx.Play(fell ? SfxId.Fall : SfxId.Push);
 
-            // 玩家站进箱子原格；若原格是坡且比玩家高 → 玩家跟着上坡顶
+            // 玩家站进箱子原格；若箱子原本比玩家高一层（坡顶 / 坡度箱顶上的箱子）→ 玩家跟着上到那一层。
+            // 注意用 boxOldY：箱子可能被推到更低处，box.pos.y 已经不是"它原来站的那层"了。
             Int3 playerTo = flat;
-            if (boxOnSlope)
-            {
-                int flatTop = Model.TopAt(flat.x, flat.z);
-                if (flatTop > _playerCell.y) playerTo = new Int3(flat.x, flatTop, flat.z);
-            }
+            if (boxOldY > _playerCell.y) playerTo = new Int3(flat.x, boxOldY, flat.z);
             ApplyPlayerStep(playerTo);
             return true;
         }
@@ -1046,21 +1167,24 @@ namespace Sokoban3D.Framework
 
             // 坡：沿坡脚方向 + 与坡脚同高 → 上坡（落到坡顶）
             // 其余情况（其它三面 / 高度不对 / 坡上有箱）走下面的常规规则按"实心柱"处理
-            int sd = Model.SlopeDirAt(flat.x, flat.z);
-            if (sd >= 0
-                && Model.BoxStateAtXZ(flat.x, flat.z) == null
-                && sd == SlopeDir.Index(dir)
-                && from.y == top - 1)
+            int dirIdx = SlopeDir.Index(dir);
+            int groundTop = Model.HeightAt(flat.x, flat.z);
+            int terrSlopeDir = Model.SlopeDirAt(flat.x, flat.z);
+            var boxHere = Model.BoxStateAtLevel(flat.x, flat.z, from.y);   // 与玩家同层正对着的箱子
+
+            // 地形坡：沿坡脚方向 + 与坡脚同高 + 坡上没站箱子（坡顶也不能有箱子）→ 上坡到坡顶
+            if (terrSlopeDir >= 0 && terrSlopeDir == dirIdx && from.y == groundTop - 1 && boxHere == null
+                && Model.BoxStateAtLevel(flat.x, flat.z, groundTop) == null)
             {
-                next = new Int3(flat.x, top, flat.z);
+                next = new Int3(flat.x, groundTop, flat.z);
                 return true;
             }
 
-            // 坡度箱：从坡面那一侧进入 → 可爬到箱顶（箱顶就是 top，不用再判有没有角色，落点自然叠上去）
-            int sbd = Model.SlopeBoxDirAt(flat.x, flat.z);
-            if (sbd >= 0 && sbd == SlopeDir.Index(dir) && from.y == top - 1)
+            // 坡度箱：与玩家同层、从坡面那一侧进入、且它上面没压东西 → 上坡到它自己的顶
+            if (boxHere != null && boxHere.dir >= 0 && boxHere.dir == dirIdx
+                && !Model.HasThingAbove(flat.x, flat.z, boxHere.pos.y))
             {
-                next = new Int3(flat.x, top, flat.z);
+                next = new Int3(flat.x, from.y + 1, flat.z);
                 return true;
             }
 
@@ -1105,7 +1229,7 @@ namespace Sokoban3D.Framework
                 if (SaveSystem.RecordClear(CurrentLevelName, Steps)) SaveSystem.Save();
 
                 Sfx.Play(SfxId.Win);
-                Debug.Log("[LevelManager] 通关！");
+// [已注释]                 Debug.Log("[LevelManager] 通关！");
             }
 
             RefreshWalls();
@@ -1151,6 +1275,10 @@ namespace Sokoban3D.Framework
             for (int i = 0; i < _chars.Count; i++) _actorBuf.Add(_chars[i].cell);
             Model.SetActors(_actorBuf);
             if (builder != null) builder.RefreshLocks(Model);
+
+            // 角色刚落了一层 → 站在它头上（以及因此失去支撑）的箱子要再结算一次，
+            // 否则它们会停在旧高度浮空。顺序必须是"先箱子、后角色、再箱子"。
+            SettleBoxes();
         }
 
         BoxView BoxViewOf(BoxState s)
@@ -1183,10 +1311,17 @@ namespace Sokoban3D.Framework
                 _boxViews[i].Snap();
             }
 
+            // 连"当前操控的是哪个角色"一起还原（切人不算动作，所以只在撤销时跟着回到当时那个）
+            if (s.active >= 0 && s.active < _chars.Count) _active = s.active;
+
             _solved = s.solved;
-            Steps = s.steps;
+            Steps = s.steps;   // 步数只按快照还原，不额外加减
             // Pushes = s.pushes;
             _busy = false;
+
+            // 还原 _active 之后必须把相机重新指到它，否则镜头和当前操控角色会不是同一个
+            if (cameraController != null && _playerTransform != null) cameraController.target = _playerTransform;
+
             RefreshWalls();
             RefreshBoxHints();
         }
@@ -1195,6 +1330,7 @@ namespace Sokoban3D.Framework
         {
             var s = new Snapshot();
             for (int i = 0; i < _chars.Count; i++) s.players.Add(_chars[i].cell);
+            s.active = _active;
             s.solved = _solved;
             s.steps = Steps;
             // s.pushes = Pushes;
@@ -1213,7 +1349,19 @@ namespace Sokoban3D.Framework
             for (int i = 0; i < _chars.Count; i++) _actorBuf.Add(_chars[i].cell);
             Model.SetActors(_actorBuf);
 
-            SettleBoxes();
+            // 箱子与角色互相可能踩着对方，交替结算到稳定：
+            // 只结算"当前操控角色"是不够的 —— 墙消失时站在上面的其他角色也要落下来。
+            for (int pass = 0; pass < 3; pass++)
+            {
+                SettleBoxes();
+                if (!SettleCharacters()) break;
+
+                // 角色落到新高度 → 重算占用（可能又影响墙的显隐）→ 下一轮再结算箱子
+                _actorBuf.Clear();
+                for (int i = 0; i < _chars.Count; i++) _actorBuf.Add(_chars[i].cell);
+                Model.SetActors(_actorBuf);
+            }
+
             if (builder != null) builder.RefreshLocks(Model);
 
             if (CountPresentWalls() < before) Sfx.Play(SfxId.Unlock);
@@ -1228,6 +1376,31 @@ namespace Sokoban3D.Framework
                 if (m.type == "unlock_wall" && Model.IsWallPresent(m.pos.x, m.pos.z, m.color)) n++;
             }
             return n;
+        }
+
+        // 所有角色一起结算下落（不只当前操控的那个）。返回是否有人动过。
+        // 支撑面 = 地形/墙 + 该格下方最高支撑面（可能是箱子 / 其他角色的头顶）。
+        bool SettleCharacters()
+        {
+            if (Model == null) return false;
+
+            bool moved = false;
+            for (int i = 0; i < _chars.Count; i++)
+            {
+                var c = _chars[i];
+                int top = Model.SupportBelow(c.cell.x, c.cell.z, c.cell.y);
+                if (top <= 0 || top >= c.cell.y) continue;
+
+                c.cell = new Int3(c.cell.x, top, c.cell.z);
+                if (c.mover != null)
+                {
+                    c.mover.duration = fallDuration;
+                    c.mover.MoveTo(PlayerWorld(c.cell));
+                }
+                if (i == _active) _busy = true;   // 当前操控角色下落时锁一下输入，免得打断动画
+                moved = true;
+            }
+            return moved;
         }
 
         // 箱子脚下的支撑没了（如可解锁墙消失）→ 掉到下方最高支撑面（可能是地形/箱子/角色头顶）

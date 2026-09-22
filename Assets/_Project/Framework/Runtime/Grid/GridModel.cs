@@ -26,6 +26,11 @@ namespace Sokoban3D.Framework
         readonly string[] _surface;
         readonly int[] _slopeDir;   // 坡朝向 0=+X 1=+Z 2=-X 3=-Z；非坡 = -1
         readonly bool[] _has;
+
+        // 每列最高的箱子 / 角色（-1 = 无）。只服务于最热的 TopAt；
+        // 必须在构造、MoveBox、SetActors 里维护（直接改 Boxes / _actors 的地方也要重建）。
+        readonly int[] _colBoxMax;
+        readonly int[] _colActorMax;
         readonly int[] _extra;      // 当前存在的可解锁墙叠加高度
         readonly int _baseHeight;
         readonly string _baseMaterial;
@@ -56,6 +61,9 @@ namespace Sokoban3D.Framework
             for (int i = 0; i < _slopeDir.Length; i++) _slopeDir[i] = -1;
             _has = new bool[_w * _d];
             _extra = new int[_w * _d];
+            _colBoxMax = new int[_w * _d];
+            _colActorMax = new int[_w * _d];
+            for (int i = 0; i < _colBoxMax.Length; i++) { _colBoxMax[i] = -1; _colActorMax[i] = -1; }
             _baseHeight = data.baseHeight;
             _baseMaterial = data.baseMaterial;
 
@@ -83,7 +91,8 @@ namespace Sokoban3D.Framework
 
             foreach (var o in data.objects)
             {
-                var p = new Int3(o.pos.x, TerrainHeightAt(o.pos.x, o.pos.z), o.pos.z);
+                // 高度以数据为准（支持叠放）；但至少不低于该格地形，避免旧数据里过期的 y
+                var p = new Int3(o.pos.x, Mathf.Max(o.pos.y, TerrainHeightAt(o.pos.x, o.pos.z)), o.pos.z);
                 var box = new BoxState
                 {
                     type = o.type,
@@ -99,23 +108,59 @@ namespace Sokoban3D.Framework
                 Markers.Add(new MarkerEntry
                 {
                     type = m.type,
-                    pos = new Int3(m.pos.x, TerrainHeightAt(m.pos.x, m.pos.z), m.pos.z),
+                    // 高度以数据为准（支持"出生点叠在箱子上"）；不低于地形，避免过期 y
+                    pos = new Int3(m.pos.x, Mathf.Max(m.pos.y, TerrainHeightAt(m.pos.x, m.pos.z)), m.pos.z),
                     player = m.player,
                     color = m.color,
                     height = m.height
                 });
             }
 
+            RebuildBoxColumns();
             RecomputeWalls();
+        }
+
+        // 每列最高箱子缓存：全量重建
+        void RebuildBoxColumns()
+        {
+            for (int i = 0; i < _colBoxMax.Length; i++) _colBoxMax[i] = -1;
+            for (int i = 0; i < Boxes.Count; i++)
+            {
+                var b = Boxes[i];
+                if (!InXZ(b.pos.x, b.pos.z)) continue;
+                int k = Index(b.pos.x, b.pos.z);
+                if (b.pos.y > _colBoxMax[k]) _colBoxMax[k] = b.pos.y;
+            }
+        }
+
+        // 单列最高箱子缓存：重扫该列
+        void RefreshBoxColumn(int k)
+        {
+            int best = -1;
+            for (int i = 0; i < Boxes.Count; i++)
+            {
+                var b = Boxes[i];
+                if (!InXZ(b.pos.x, b.pos.z)) continue;
+                if (Index(b.pos.x, b.pos.z) != k) continue;
+                if (b.pos.y > best) best = b.pos.y;
+            }
+            _colBoxMax[k] = best;
         }
 
         // 设置当前所有角色所在格（用于按钮触发与墙格占用判定）
         public void SetActors(IEnumerable<Int3> actors)
         {
+            for (int i = 0; i < _colActorMax.Length; i++) _colActorMax[i] = -1;   // 清掉上一批角色
             _actors.Clear();
             if (actors != null)
             {
-                foreach (var a in actors) _actors.Add(a);
+                foreach (var a in actors)
+                {
+                    _actors.Add(a);
+                    if (!InXZ(a.x, a.z)) continue;
+                    int k = Index(a.x, a.z);
+                    if (a.y > _colActorMax[k]) _colActorMax[k] = a.y;
+                }
             }
             RecomputeWalls();
         }
@@ -180,23 +225,24 @@ namespace Sokoban3D.Framework
             return false;
         }
 
-        bool BoxAtXZ(int x, int z)
-        {
-            for (int i = 0; i < Boxes.Count; i++)
-            {
-                if (Boxes[i].pos.x == x && Boxes[i].pos.z == z) return true;
-            }
-            return false;
-        }
-
-        bool ActorAtXZ(int x, int z)
-        {
-            foreach (var a in _actors)
-            {
-                if (a.x == x && a.z == z) return true;
-            }
-            return false;
-        }
+        // 已弃用（无调用点，保留备查）
+        // bool BoxAtXZ(int x, int z)
+        // {
+        //     for (int i = 0; i < Boxes.Count; i++)
+        //     {
+        //         if (Boxes[i].pos.x == x && Boxes[i].pos.z == z) return true;
+        //     }
+        //     return false;
+        // }
+        //
+        // bool ActorAtXZ(int x, int z)
+        // {
+        //     foreach (var a in _actors)
+        //     {
+        //         if (a.x == x && a.z == z) return true;
+        //     }
+        //     return false;
+        // }
 
         public bool IsWallPresent(int x, int z, string color)
         {
@@ -218,10 +264,11 @@ namespace Sokoban3D.Framework
             return x >= 0 && x < _w && z >= 0 && z < _d;
         }
 
-        public bool IsVoid(int x, int z)
-        {
-            return HeightAt(x, z) <= 0;
-        }
+        // 已弃用（无调用点，保留备查）：判虚空
+        // public bool IsVoid(int x, int z)
+        // {
+        //     return HeightAt(x, z) <= 0;
+        // }
 
         // 不含可解锁墙的底层地形高
         public int TerrainHeightAt(int x, int z)
@@ -237,26 +284,21 @@ namespace Sokoban3D.Framework
             return TerrainHeightAt(x, z) + _extra[Index(x, z)];
         }
 
-        // 支撑面：地形 + 现存可解锁墙（箱子/角色站在这上面）
-        public int FloorAt(int x, int z)
-        {
-            return HeightAt(x, z);
-        }
+        // 已弃用（无调用点，保留备查）：早期版本用它当"支撑面"，现在统一走 TopAt / SupportBelow
+        // public int FloorAt(int x, int z)
+        // {
+        //     return HeightAt(x, z);
+        // }
 
-        // 可站立顶面：地形 + 现存墙，再加上该格往上叠的箱子 / 角色（叠罗汉）
+        // 可站立顶面：地形 + 现存墙，再加上该格往上叠的箱子 / 角色（叠罗汉）。
+        // 走每列最高缓存（移动时高频调用）；SupportBelow / HasThingAbove 是冷路径，仍用扫描。
         public int TopAt(int x, int z)
         {
             if (!InXZ(x, z)) return 0;
             int top = HeightAt(x, z);
-            for (int i = 0; i < Boxes.Count; i++)
-            {
-                var b = Boxes[i];
-                if (b.pos.x == x && b.pos.z == z && b.pos.y >= top) top = b.pos.y + 1;
-            }
-            foreach (var a in _actors)
-            {
-                if (a.x == x && a.z == z && a.y >= top) top = a.y + 1;
-            }
+            int k = Index(x, z);
+            if (_colBoxMax[k] + 1 > top) top = _colBoxMax[k] + 1;
+            if (_colActorMax[k] + 1 > top) top = _colActorMax[k] + 1;
             return top;
         }
 
@@ -297,6 +339,18 @@ namespace Sokoban3D.Framework
             return s;
         }
 
+        // 该格 y == 指定高度的箱子（"与自己同层正对着的那个"）；没有则 null。
+        // 注意与下面的私有 bool BoxAtLevel 区分：那个只判"有没有"。
+        public BoxState BoxStateAtLevel(int x, int z, int y)
+        {
+            for (int i = 0; i < Boxes.Count; i++)
+            {
+                var b = Boxes[i];
+                if (b.pos.x == x && b.pos.z == z && b.pos.y == y) return b;
+            }
+            return null;
+        }
+
         // 该格最上面的箱子（叠了多个时返回最高的那个）
         public BoxState BoxStateAtXZ(int x, int z)
         {
@@ -328,48 +382,61 @@ namespace Sokoban3D.Framework
             return -1;
         }
 
-        public string SurfaceAt(int x, int z)
-        {
-            if (!InXZ(x, z)) return null;
-            int i = Index(x, z);
-            return _has[i] ? _surface[i] : _baseMaterial;
-        }
-
-        public int WalkLevel(int x, int z)
-        {
-            return HeightAt(x, z);
-        }
-
-        public bool IsSolid(Int3 p)
-        {
-            if (!InXZ(p.x, p.z)) return true;
-            int h = HeightAt(p.x, p.z);
-            if (h <= 0) return true;
-            return p.y >= 0 && p.y < h;
-        }
-
-        public bool IsStandable(Int3 p)
-        {
-            if (!InXZ(p.x, p.z)) return false;
-            return TopAt(p.x, p.z) == p.y;
-        }
-
-        public bool HasBox(Int3 p)
-        {
-            return _boxAt.ContainsKey(p);
-        }
-
-        public BoxState GetBox(Int3 p)
-        {
-            BoxState b;
-            return _boxAt.TryGetValue(p, out b) ? b : null;
-        }
+        // 已弃用（无调用点，保留备查）：以下 6 个是早期"柱体模型"的查询接口，
+        // 现在统一由 TopAt / SupportBelow / HasThingAbove / BoxStateAtXZ 提供。
+        //
+        // public string SurfaceAt(int x, int z)
+        // {
+        //     if (!InXZ(x, z)) return null;
+        //     int i = Index(x, z);
+        //     return _has[i] ? _surface[i] : _baseMaterial;
+        // }
+        //
+        // public int WalkLevel(int x, int z)
+        // {
+        //     return HeightAt(x, z);
+        // }
+        //
+        // public bool IsSolid(Int3 p)
+        // {
+        //     if (!InXZ(p.x, p.z)) return true;
+        //     int h = HeightAt(p.x, p.z);
+        //     if (h <= 0) return true;
+        //     return p.y >= 0 && p.y < h;
+        // }
+        //
+        // public bool IsStandable(Int3 p)
+        // {
+        //     if (!InXZ(p.x, p.z)) return false;
+        //     return TopAt(p.x, p.z) == p.y;
+        // }
+        //
+        // public bool HasBox(Int3 p)
+        // {
+        //     return _boxAt.ContainsKey(p);
+        // }
+        //
+        // public BoxState GetBox(Int3 p)
+        // {
+        //     BoxState b;
+        //     return _boxAt.TryGetValue(p, out b) ? b : null;
+        // }
 
         public void MoveBox(BoxState box, Int3 to)
         {
+            int oldK = InXZ(box.pos.x, box.pos.z) ? Index(box.pos.x, box.pos.z) : -1;
+
             _boxAt.Remove(box.pos);
             box.pos = to;
             _boxAt[to] = box;
+
+            // 维护每列最高箱子：旧格可能变矮 → 重扫；新格取 max
+            if (oldK >= 0) RefreshBoxColumn(oldK);
+            if (InXZ(to.x, to.z))
+            {
+                int nk = Index(to.x, to.z);
+                if (to.y > _colBoxMax[nk]) _colBoxMax[nk] = to.y;
+            }
         }
 
         // 该格是否有一个"贴着地面"的箱子（叠在箱子/角色上面的不算归位）

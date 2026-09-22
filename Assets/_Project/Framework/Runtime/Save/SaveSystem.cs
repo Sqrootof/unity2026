@@ -21,6 +21,10 @@ namespace Sokoban3D.Framework
     {
         public int version = 1;
         public List<LevelRecord> levels = new List<LevelRecord>();
+
+        // 窗口化尺寸：切"全屏窗口"之前记下来，切回来时还原（0 = 还没记过，用默认值兜底）
+        public int windowedW = 0;
+        public int windowedH = 0;
     }
 
     public static class SaveSystem
@@ -49,9 +53,9 @@ namespace Sokoban3D.Framework
                     if (d != null && d.levels != null) _data = d;
                 }
             }
-            catch (System.Exception e)
+            catch (System.Exception)   // 变量名去掉：日志已注释，留着会报 CS0168
             {
-                Debug.LogWarning("[SaveSystem] 读存档失败，按空存档处理：" + e.Message);
+// [已注释]                 Debug.LogWarning("[SaveSystem] 读存档失败，按空存档处理：" + e.Message);
                 _data = new SaveData();
             }
         }
@@ -66,9 +70,9 @@ namespace Sokoban3D.Framework
                 if (File.Exists(FilePath)) File.Delete(FilePath);
                 File.Move(tmp, FilePath);
             }
-            catch (System.Exception e)
+            catch (System.Exception)   // 变量名去掉：日志已注释，留着会报 CS0168
             {
-                Debug.LogWarning("[SaveSystem] 写存档失败：" + e.Message);
+// [已注释]                 Debug.LogWarning("[SaveSystem] 写存档失败：" + e.Message);
             }
         }
 
@@ -116,6 +120,22 @@ namespace Sokoban3D.Framework
             return changed;
         }
 
+        // ---- 窗口化尺寸记忆（切全屏窗口前记下，切回窗口化时还原）----
+
+        public static int WindowedW { get { return Data.windowedW; } }
+        public static int WindowedH { get { return Data.windowedH; } }
+
+        // 只在尺寸真的变了时返回 true（调用方据此决定是否写盘）
+        public static bool RememberWindowedSize(int w, int h)
+        {
+            if (w <= 0 || h <= 0) return false;
+            if (Data.windowedW == w && Data.windowedH == h) return false;
+
+            Data.windowedW = w;
+            Data.windowedH = h;
+            return true;
+        }
+
         public static void Reset()
         {
             _data = new SaveData();
@@ -123,9 +143,9 @@ namespace Sokoban3D.Framework
             {
                 if (File.Exists(FilePath)) File.Delete(FilePath);
             }
-            catch (System.Exception e)
+            catch (System.Exception)   // 变量名去掉：日志已注释，留着会报 CS0168
             {
-                Debug.LogWarning("[SaveSystem] 清存档失败：" + e.Message);
+// [已注释]                 Debug.LogWarning("[SaveSystem] 清存档失败：" + e.Message);
             }
         }
 

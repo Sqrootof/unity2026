@@ -1,12 +1,12 @@
 {
     "id": "1-1",
     "name": "第一步",
-    "hint": "WASD用箱子填上所有坑位",
+    "hint": "推动箱子填上所有坑位",
     "schemaVersion": 1,
     "size": {
-        "x": 3,
+        "x": 4,
         "y": 2,
-        "z": 4
+        "z": 3
     },
     "baseHeight": 1,
     "baseMaterial": "gray_light",
@@ -19,16 +19,16 @@
                 "y": 1,
                 "z": 1
             },
-            "dir": 0
+            "dir": 3
         }
     ],
     "markers": [
         {
             "type": "spawn",
             "pos": {
-                "x": 1,
+                "x": 0,
                 "y": 1,
-                "z": 0
+                "z": 1
             },
             "player": 1,
             "color": "",
@@ -37,9 +37,9 @@
         {
             "type": "target",
             "pos": {
-                "x": 1,
+                "x": 3,
                 "y": 1,
-                "z": 3
+                "z": 1
             },
             "player": -1,
             "color": "",

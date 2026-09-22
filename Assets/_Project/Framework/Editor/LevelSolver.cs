@@ -134,39 +134,63 @@ namespace Sokoban3D.Framework
                     if (flat.x < 0 || flat.x >= w || flat.z < 0 || flat.z >= d) continue;
 
                     int floor = FloorEff(flat.x, flat.z, terrainH, w, locks, pressed, cur.player, cur.boxes);
-                    int bi = TopBoxIndexAtXZ(cur.boxes, flat);
+                    int py = cur.player.y;
+                    int dirIdx = SlopeDir.Index(dirs[i]);
+                    int terrSlope = slopeDir[flat.x + flat.z * w];
+
+                    // 与运行时一致：要看"与自己同层正对着的那个箱子"（堆叠时不是整列最上面那个），
+                    // 另外地形坡顶上的箱子算特例（人站坡脚可以推它）
+                    int biLv = BoxIndexAtLevel(cur.boxes, flat, py);
+                    // "坡顶上站着的箱子"：地形坡看坡顶，坡度箱看它自己的上一层
+                    int biOnTop = terrSlope >= 0
+                        ? BoxIndexAtLevel(cur.boxes, flat, floor)
+                        : (biLv >= 0 && boxKind[biLv] >= 0 ? BoxIndexAtLevel(cur.boxes, flat, cur.boxes[biLv].y + 1) : -1);
+                    bool alongTerrain = terrSlope >= 0 && terrSlope == dirIdx && py == floor - 1;
+                    bool alongSlopeBox = biLv >= 0 && boxKind[biLv] >= 0 && boxKind[biLv] == dirIdx;
+
+                    int bi = biLv >= 0 ? biLv : (terrSlope >= 0 ? BoxIndexAtLevel(cur.boxes, flat, floor) : -1);
+                    // ① 顺着坡、坡顶站着箱子 → 要推的是"坡顶上那个"
+                    if (biOnTop >= 0 && (alongTerrain || alongSlopeBox)
+                        && !HasBoxAbove(cur.boxes, flat, cur.boxes[biOnTop].y))
+                    {
+                        bi = biOnTop;
+                    }
                     int boxBase = bi >= 0 ? cur.boxes[bi].y : -1;
+
                     // 顶面 = 地形/墙 与该格箱堆之比高（箱子可叠）
                     int top = floor;
-                    if (bi >= 0 && cur.boxes[bi].y + 1 > top) top = cur.boxes[bi].y + 1;
+                    int biTop = TopBoxIndexAtXZ(cur.boxes, flat);
+                    if (biTop >= 0 && cur.boxes[biTop].y + 1 > top) top = cur.boxes[biTop].y + 1;
                     if (top <= 0) continue;                     // 虚空
 
-                    int sdHere = slopeDir[flat.x + flat.z * w];
-                    int sbdHere = SlopeBoxDirAt(cur.boxes, boxKind, flat.x, flat.z);
-                    int dirIdx = SlopeDir.Index(dirs[i]);
-
-                    // 上坡：地形坡（且格上无箱）或坡度箱，沿坡朝向 + 与坡脚同高 → 站到顶面
-                    bool climb = (sdHere >= 0 && bi < 0 && sdHere == dirIdx && cur.player.y == top - 1)
-                              || (sbdHere >= 0 && sbdHere == dirIdx && cur.player.y == top - 1);
-
                     Node next;
-                    if (climb)
+                    if (terrSlope >= 0 && terrSlope == dirIdx && py == floor - 1 && biLv < 0 && biOnTop < 0)
                     {
-                        next = new Node { player = new Int3(flat.x, top, flat.z), boxes = cur.boxes, parent = cur };
+                        // 地形坡：沿坡脚方向 + 与坡脚同高 + 坡上/坡顶没站箱子 → 上坡到坡顶
+                        next = new Node { player = new Int3(flat.x, floor, flat.z), boxes = cur.boxes, parent = cur };
                     }
-                    else if (top <= cur.player.y)
+                    else if (bi >= 0 && HasBoxAbove(cur.boxes, flat, boxBase))
+                    {
+                        // 要处理的箱子上面压着东西 → 推不动、也上不去
+                        continue;
+                    }
+                    else if (bi >= 0 && boxKind[bi] >= 0 && boxKind[bi] == dirIdx && boxBase == py)
+                    {
+                        // 坡度箱 + 从坡面侧进入 → 上坡到它自己的顶
+                        next = new Node { player = new Int3(flat.x, py + 1, flat.z), boxes = cur.boxes, parent = cur };
+                    }
+                    else if (top <= py)
                     {
                         // 齐平（含踩箱子顶 / 墙顶 / 坡顶）或更低（掉下去）
                         next = new Node { player = new Int3(flat.x, top, flat.z), boxes = cur.boxes, parent = cur };
                     }
                     else
                     {
-                        // 更高：箱子底面与脚下齐平才能推；特例是"箱子在坡上、人在坡脚"（箱子比人高 1）也能推
-                        bool canPush = bi >= 0 && (boxBase == cur.player.y
-                            || (sdHere >= 0 && sdHere == dirIdx && boxBase == cur.player.y + 1));
+                        // 推箱：推的就是上面选定的那个（同层，或地形坡顶的特例）
+                        // 同层可推；或"坡顶/坡度箱顶上的箱子"（比玩家高 1 层）顺着坡可推
+                        bool canPush = bi >= 0 && (boxBase == py
+                            || ((terrSlope >= 0 && terrSlope == dirIdx) || alongSlopeBox) && boxBase == py + 1);
                         if (!canPush) continue;
-                        // 箱子上面还压着东西 → 重量 ≥ 2，推不动
-                        if (HasBoxAbove(cur.boxes, flat, boxBase)) continue;
 
                         Int3 beyond = flat + dirs[i];
                         if (beyond.x < 0 || beyond.x >= w || beyond.z < 0 || beyond.z >= d) continue;
@@ -180,7 +204,14 @@ namespace Sokoban3D.Framework
 
                         int boxToY;
                         int sdAhead = slopeDir[beyond.x + beyond.z * w];
-                        if (sdAhead >= 0)
+                        // 前方是坡度箱、顺着它的坡面推 → 推上它自己的顶（与运行时一致）
+                        int sboxIdx = BoxIndexAtLevel(cur.boxes, beyond, boxBase);
+                        if (sdAhead < 0 && sboxIdx >= 0 && boxKind[sboxIdx] >= 0
+                            && boxKind[sboxIdx] == dirIdx && dtop == cur.boxes[sboxIdx].y + 1)
+                        {
+                            boxToY = cur.boxes[sboxIdx].y + 1;
+                        }
+                        else if (sdAhead >= 0)
                         {
                             // 前方是坡：沿坡朝向 + 与坡脚同高 → 推上坡顶；否则按实心柱（与坡顶等高可推上去）
                             if (sdAhead == dirIdx && boxBase == dtop - 1) boxToY = dtop;
@@ -196,10 +227,10 @@ namespace Sokoban3D.Framework
                         var nb = (Int3[])cur.boxes.Clone();
                         nb[bi] = new Int3(beyond.x, boxToY, beyond.z);
 
-                        // 玩家站进箱子原格；原格是坡且比玩家高 → 跟着上坡顶
-                        int py = cur.player.y;
-                        if (sdHere >= 0 && floor > py) py = floor;
-                        next = new Node { player = new Int3(flat.x, py, flat.z), boxes = nb, parent = cur };
+                        // 玩家站进箱子原格；箱子原本比玩家高一层（坡顶 / 坡度箱顶）→ 跟着上到那一层
+                        int py2 = cur.player.y;
+                        if (cur.boxes[bi].y > py2) py2 = cur.boxes[bi].y;
+                        next = new Node { player = new Int3(flat.x, py2, flat.z), boxes = nb, parent = cur };
                     }
 
                     string k = Key(next, boxKind, w, d);
@@ -238,11 +269,22 @@ namespace Sokoban3D.Framework
             return h;
         }
 
-        static int BoxIndexAtXZ(Int3[] boxes, Int3 c)
+        // 已弃用（改为 TopBoxIndexAtXZ：叠放时要取最上面那个）
+        // static int BoxIndexAtXZ(Int3[] boxes, Int3 c)
+        // {
+        //     for (int i = 0; i < boxes.Length; i++)
+        //     {
+        //         if (boxes[i].x == c.x && boxes[i].z == c.z) return i;
+        //     }
+        //     return -1;
+        // }
+
+        // 该格 y == 指定高度的箱子（"与自己同层正对着的那个"）；没有则 -1
+        static int BoxIndexAtLevel(Int3[] boxes, Int3 c, int y)
         {
             for (int i = 0; i < boxes.Length; i++)
             {
-                if (boxes[i].x == c.x && boxes[i].z == c.z) return i;
+                if (boxes[i].x == c.x && boxes[i].z == c.z && boxes[i].y == y) return i;
             }
             return -1;
         }

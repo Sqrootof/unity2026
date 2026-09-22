@@ -50,7 +50,7 @@ namespace Sokoban3D.Framework
         {
             if (levelFile == null)
             {
-                Debug.LogError("[LevelBuilder] 没有指定关卡文件");
+// [已注释]                 Debug.LogError("[LevelBuilder] 没有指定关卡文件");
                 return;
             }
             BuildFromData(LevelIO.FromJson(levelFile.text));
@@ -73,8 +73,8 @@ namespace Sokoban3D.Framework
             {
                 if (m.type == "button") SpawnButton(m);
                 else if (m.type == "unlock_wall") SpawnLockWall(m);
-                // 主菜单不画出生的底座（但角色照常生成）
-                else if (m.type == "spawn" && hideSpawnMarker) { }
+                // 出生点不再画游玩态标记（角色本身就是标记）；hideSpawnMarker 已弃用
+                else if (m.type == "spawn") { }
                 // 出生点 / 抵达点：高度取模型实时地形高，避免数据里过期的 y
                 else SpawnStatic(m, new Int3(m.pos.x, Model.TerrainHeightAt(m.pos.x, m.pos.z), m.pos.z));
             }
@@ -88,8 +88,8 @@ namespace Sokoban3D.Framework
                 var go = CreateVisual(def, o.type, o.pos, o.dir);
 
                 var view = go.AddComponent<BoxView>();
-                // 坡度箱："贴地、高 1 格"的楔形，不浮起来
-                view.Init(Model.Boxes[i], cellSize, slopeBox ? Vector3.zero : PlaceholderLift(def));
+                // 坡度箱的锚点在箱子底面（楔形网格基准在底面），其余还是"格中心"
+                view.Init(Model.Boxes[i], cellSize, PlaceholderLift(def, slopeBox));
                 BoxViews.Add(view);
             }
         }
@@ -398,17 +398,16 @@ namespace Sokoban3D.Framework
             }
             else if (slopeBox)
             {
-                // 坡度箱：楔形（同坡的削法），底面 0.7、高度 1 格、贴地；朝向决定坡面在哪一侧
+                // 坡度箱 = 普通箱子（0.7 立方、浮在格中心），只是顶面削到 25%；
+                // 楔形网格基准在底面，所以锚点抬 box 的"底面"那一档（见 PlaceholderLift 的 slopeBox 分支）
                 var mesh = SlopeMesh();
                 go = new GameObject("slope_box " + pos);
                 go.transform.SetParent(Root, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = MaterialFor(typeId);
                 go.AddComponent<MeshCollider>().sharedMesh = mesh;   // 点击射线
-                go.transform.localScale = new Vector3(cellSize * objectSize, cellSize, cellSize * objectSize);
+                go.transform.localScale = new Vector3(cellSize * objectSize, cellSize * objectSize, cellSize * objectSize);
                 go.transform.localRotation = Quaternion.Euler(0f, SlopeDir.Yaw(dir), 0f);
-                go.transform.localPosition = CellToWorld(pos);
-                return go;
             }
             else
             {
@@ -433,7 +432,7 @@ namespace Sokoban3D.Framework
             }
 
             go.name = typeId + " " + pos;
-            go.transform.localPosition = CellToWorld(pos) + PlaceholderLift(def);
+            go.transform.localPosition = CellToWorld(pos) + PlaceholderLift(def, slopeBox);
             return go;
         }
 
@@ -503,9 +502,12 @@ namespace Sokoban3D.Framework
             return mat;
         }
 
-        Vector3 PlaceholderLift(TileTypeDefinition def)
+        Vector3 PlaceholderLift(TileTypeDefinition def, bool slopeBox = false)
         {
-            if (def != null && def.prefab != null) return Vector3.zero;
+            if (def != null && def.prefab != null && !slopeBox) return Vector3.zero;
+
+            // 坡度箱：楔形网格基准在底面（不是中心），锚点抬到箱子的底面高度（0.5 格心 - 半个边长）
+            if (slopeBox) return new Vector3(0f, cellSize * (0.5f - objectSize * 0.5f), 0f);
 
             // 物件（箱子）：抬到 1×1×1 格正中心（底距下方棱柱 0.5 - 边长/2）
             if (def != null && def.storeKind != "marker")

@@ -2,14 +2,16 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
-// 扫描 Content/Levels 下的所有 json，按文件名排序，写进 LevelCatalog。
+// 关卡现在放在 Assets/_Project/Resources/Levels 下，运行时由 LevelCatalog 动态读取，
+// 不再需要"刷新关卡目录"这一步（原来靠扫描 + 写 LevelCatalog 资产，且顺手清空了存档）。
 
 namespace Sokoban3D.Framework.EditorTools
 {
     public static class LevelCatalogMenu
     {
-        const string LevelsDir = "Assets/_Project/Content/Levels";
-        const string CatalogPath = "Assets/_Project/Content/LevelCatalog.asset";
+        // 已弃用：目录已改为 Resources 动态读取
+        // const string LevelsDir = "Assets/_Project/Content/Levels";
+        // const string CatalogPath = "Assets/_Project/Content/LevelCatalog.asset";
 
         [MenuItem("Sokoban3D/清除本地存档")]
         public static void ClearSave()
@@ -18,6 +20,8 @@ namespace Sokoban3D.Framework.EditorTools
             Debug.Log("[Sokoban3D] 本地存档已清除");
         }
 
+        // 已弃用：不再需要手工刷新目录（顺带不再清空存档）
+        /*
         [MenuItem("Sokoban3D/刷新关卡目录")]
         public static void RefreshCatalog()
         {
@@ -52,5 +56,6 @@ namespace Sokoban3D.Framework.EditorTools
 
             Debug.Log("[Sokoban3D] 关卡目录已刷新，共 " + catalog.levels.Count + " 关（存档已清空）");
         }
+        */
     }
 }

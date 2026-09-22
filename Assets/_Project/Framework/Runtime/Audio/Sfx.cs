@@ -85,7 +85,7 @@ namespace Sokoban3D.Framework
             var clip = ClipOf(id);
             if (clip == null)
             {
-                if (logMissing) Debug.Log("[Sfx] 未配置音频：" + id);
+// [已注释]                 if (logMissing) Debug.Log("[Sfx] 未配置音频：" + id);
                 return;
             }
             if (_sources == null || _sources.Length == 0) return;

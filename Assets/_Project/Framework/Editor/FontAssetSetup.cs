@@ -25,7 +25,21 @@ namespace Sokoban3D.Framework.EditorTools
             EditorApplication.delayCall += () =>
             {
                 if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-                if (AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(AssetPath) == null) Setup();
+
+                var fa = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(AssetPath);
+                if (fa == null)
+                {
+                    Setup();   // 资产都没有 → 生成 + 设默认
+                    return;
+                }
+
+                // 资产在、但 TMP 全局默认字体没指到它（重导 TMP 资源 / 换机器会丢）→ 补设一次
+                var settings = AssetDatabase.LoadAssetAtPath<TMP_Settings>(TmpSettingsPath);
+                if (settings == null) return;
+
+                var so = new SerializedObject(settings);
+                var p = so.FindProperty("m_defaultFontAsset");
+                if (p != null && p.objectReferenceValue != fa) SetDefaultFont(fa);
             };
         }
 

@@ -104,7 +104,7 @@ namespace Sokoban3D.Framework
             var sh = Shader.Find("Sprites/Default");
             if (sh == null)
             {
-                Debug.LogWarning("[ReachHighlighter] 找不到 Sprites/Default 着色器");
+// [已注释]                 Debug.LogWarning("[ReachHighlighter] 找不到 Sprites/Default 着色器");
                 return;
             }
 

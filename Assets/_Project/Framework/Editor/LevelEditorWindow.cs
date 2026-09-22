@@ -18,7 +18,7 @@ namespace Sokoban3D.Framework.EditorTools
         [SerializeField] string _blockMaterialId = "gray_light";
         [SerializeField] int _blockSlopeDir = 0;   // 坡朝向 0=+X 1=+Z 2=-X 3=-Z（与 TerrainEntry.dir 一致）
         [SerializeField] int _drawRadius = 48;
-        [SerializeField] TerrainBrush _terrainBrush = TerrainBrush.Block;
+        [SerializeField] TerrainBrush _terrainBrush = TerrainBrush.Base;   // 默认：地形 / 底面
         [SerializeField] float _lineWidth = 2f;
         [SerializeField] int _mechColor = 1;
         [SerializeField] int _mechPlayer = 1;   // 出生点编号 1..SpawnColors.Count
@@ -38,6 +38,7 @@ namespace Sokoban3D.Framework.EditorTools
         // 换关卡延后到下一帧 OnGUI 开头原子执行（先结束文本编辑，再换数据）
         static string s_pendingOpen;
         static bool s_pendingCreate;
+        static bool s_pendingClose;    // 关闭当前关卡 → 回到关卡列表
         static int s_pendingLen, s_pendingWid;
         static bool s_hasSaved;
         static string s_saved;
@@ -60,6 +61,7 @@ namespace Sokoban3D.Framework.EditorTools
         Vector2 _issueScroll;
         GUIStyle _errStyle, _warnStyle, _infoStyle;
 
+        // Rect 已弃用（放置/擦除自带"拖动 = 矩形"）；保留枚举值以免旧序列化数据错位
         public enum ToolMode { Paint, Erase, Rect, Pick }
 
         TileTypeDefinition _brush;
@@ -114,11 +116,16 @@ namespace Sokoban3D.Framework.EditorTools
             // 先失焦是因为 Delayed 输入框的"正在编辑文本"存在 Unity 共享 TextEditor 里，不清掉会串关。
             // 换关卡：只在 Layout 事件里做（Layout 就是重建布局表的那一趟，换完数据紧接着画的还是同一趟）
             if (Event.current != null && Event.current.type == EventType.Layout
-                && (!string.IsNullOrEmpty(s_pendingOpen) || s_pendingCreate))
+                && (!string.IsNullOrEmpty(s_pendingOpen) || s_pendingCreate || s_pendingClose))
             {
                 EndEditing();                              // ① 失焦：丢弃未提交输入
 
-                if (s_pendingCreate)                        // ② 切数据
+                if (s_pendingClose)                         // ② 切数据
+                {
+                    s_pendingClose = false;
+                    ApplyCloseLevel();
+                }
+                else if (s_pendingCreate)
                 {
                     s_pendingCreate = false;
                     ApplyCreateLevel(s_pendingLen, s_pendingWid);
@@ -139,20 +146,20 @@ namespace Sokoban3D.Framework.EditorTools
             EnsureRegistry();
             DrawToolbar();
 
-            // 用 try/finally 包住：Delayed 输入框提交时会抛 ExitGUI 中断本帧，
-            // 若此时滚动组没闭合，下一次 repaint 就会报 "control N's position in a group ..."。
-            _scroll = EditorGUILayout.BeginScrollView(_scroll, false, false);
-            try
-            {
-                DrawRegistryField();
-                DrawViewControls();
+            DrawRegistryField();
+            DrawViewControls();
 
-                if (_asset == null)
-                {
-                    DrawLevelList();
-                    EditorGUILayout.HelpBox("从上面的列表点选一个关卡，或点「新建」。\n场景视图：左键按当前模式操作（放置/擦除），右键留给 Unity 转视角。", MessageType.Info);
-                }
-                else
+            if (_asset == null)
+            {
+                // 未选关卡：列表自己带滚动条并占满剩余高度（原来还有个固定高度和一条提示，都去掉了）
+                DrawLevelList();
+            }
+            else
+            {
+                // 用 try/finally 包住：Delayed 输入框提交时会抛 ExitGUI 中断本帧，
+                // 若此时滚动组没闭合，下一次 repaint 就会报 "control N's position in a group ..."。
+                _scroll = EditorGUILayout.BeginScrollView(_scroll, false, false);
+                try
                 {
                     // 属性编辑：从属于"当前关卡"，换关卡时整块重建
                     DrawLevelProperties();
@@ -160,14 +167,14 @@ namespace Sokoban3D.Framework.EditorTools
                     // 笔刷工具区：与关卡无关，换关卡保持原样
                     DrawBrushTools();
                 }
-            }
-            finally
-            {
-                EditorGUILayout.EndScrollView();
+                finally
+                {
+                    EditorGUILayout.EndScrollView();
+                }
             }
         }
 
-        static readonly string LevelsDir = "Assets/_Project/Content/Levels";
+        static readonly string LevelsDir = "Assets/_Project/Resources/Levels";   // 放在 Resources 下，运行时动态读取
 
         void DrawToolbar()
         {
@@ -201,6 +208,28 @@ namespace Sokoban3D.Framework.EditorTools
         {
             GUIUtility.keyboardControl = 0;
             EditorGUIUtility.editingTextField = false;
+        }
+
+        // 一行"自画标签 + 无标签 DelayedIntField"。
+        // Unity 的"拖标签左右滑动改数值"绑在输入框的 label 上，自己画标签就不会被误拖，
+        // 数值只能靠输入或按上下方向键改。
+        static int DelayedIntRow(string label, int value, float labelW = 96f)
+        {
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField(label, GUILayout.Width(labelW));
+            int v = EditorGUILayout.DelayedIntField(value);   // 无标签 → 撑满剩余宽度
+            EditorGUILayout.EndHorizontal();
+            return v;
+        }
+
+        // 同上，文本版（与"长/宽"那种输入框同宽）
+        static string DelayedTextRow(string label, string value, float labelW = 96f)
+        {
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField(label, GUILayout.Width(labelW));
+            string v = EditorGUILayout.DelayedTextField(value);
+            EditorGUILayout.EndHorizontal();
+            return v;
         }
 
         void ShowFileMenu(Rect btn)
@@ -242,11 +271,48 @@ namespace Sokoban3D.Framework.EditorTools
             {
                 menu.AddDisabledItem(new GUIContent("保存"));
                 menu.AddDisabledItem(new GUIContent("另存..."));
+                menu.AddDisabledItem(new GUIContent("关闭"));
             }
             else
             {
                 menu.AddItem(new GUIContent("保存"), false, () => SaveLevel());
                 menu.AddItem(new GUIContent("另存..."), false, () => SaveLevelAs());
+                menu.AddSeparator("");
+                menu.AddItem(new GUIContent("关闭"), false, () =>
+                {
+                    if (ConfirmDiscard()) CloseLevel();
+                });
+
+                // ---- 删除本关卡（二次确认；删完回关卡列表）----
+                if (string.IsNullOrEmpty(_path))
+                {
+                    menu.AddDisabledItem(new GUIContent("删除本关卡"));   // 新建还没保存的，磁盘上没有文件
+                }
+                else
+                {
+                    string delPath = _path;
+                    string delLabel = System.IO.Path.GetFileNameWithoutExtension(delPath);
+                    menu.AddItem(new GUIContent("删除本关卡"), false, () =>
+                    {
+                        bool ok = EditorUtility.DisplayDialog(
+                            "删除本关卡",
+                            "确定删除关卡「" + delLabel + "」吗？\n\n文件：" + delPath + "\n\n此操作不可恢复。",
+                            "删除", "取消");
+                        if (!ok) return;
+
+                        EndEditing();   // 抢焦点前先结束编辑，避免 Layout 被 ExitGUI 打断
+
+                        if (!AssetDatabase.DeleteAsset(delPath))
+                        {
+                            Debug.LogError("[关卡编辑器] 删除失败：" + delPath);
+                            return;
+                        }
+
+                        AssetDatabase.Refresh();
+                        Debug.Log("[关卡编辑器] 已删除关卡：" + delLabel);
+                        CloseLevel();   // 回到关卡列表（列表来自 AssetDatabase，会自动少掉这一关）
+                    });
+                }
             }
 
             // 直接传按钮矩形：菜单会落在按钮正下方（与 Unity 工具栏一致）
@@ -292,17 +358,24 @@ namespace Sokoban3D.Framework.EditorTools
                 });
                 menu.AddItem(new GUIContent("裁切外围虚空格"), false, TrimOuterVoid);
 
+                // 顺序：加一列/行（+X +Z -X -Z）→ 删一列/行（+X +Z -X -Z）→ 对称与旋转
                 menu.AddSeparator("");
                 menu.AddItem(new GUIContent("在 +X 边加一列"), false, () => Edit(() => LevelOps.AddLine(_asset.data, 0)));
-                menu.AddItem(new GUIContent("在 -X 边加一列"), false, () => Edit(() => LevelOps.AddLine(_asset.data, 2)));
                 menu.AddItem(new GUIContent("在 +Z 边加一行"), false, () => Edit(() => LevelOps.AddLine(_asset.data, 1)));
+                menu.AddItem(new GUIContent("在 -X 边加一列"), false, () => Edit(() => LevelOps.AddLine(_asset.data, 2)));
                 menu.AddItem(new GUIContent("在 -Z 边加一行"), false, () => Edit(() => LevelOps.AddLine(_asset.data, 3)));
 
                 menu.AddSeparator("");
                 menu.AddItem(new GUIContent("在 +X 边删一列"), false, () => Edit(() => LevelOps.RemoveLine(_asset.data, 0)));
-                menu.AddItem(new GUIContent("在 -X 边删一列"), false, () => Edit(() => LevelOps.RemoveLine(_asset.data, 2)));
                 menu.AddItem(new GUIContent("在 +Z 边删一行"), false, () => Edit(() => LevelOps.RemoveLine(_asset.data, 1)));
+                menu.AddItem(new GUIContent("在 -X 边删一列"), false, () => Edit(() => LevelOps.RemoveLine(_asset.data, 2)));
                 menu.AddItem(new GUIContent("在 -Z 边删一行"), false, () => Edit(() => LevelOps.RemoveLine(_asset.data, 3)));
+
+                menu.AddSeparator("");
+                menu.AddItem(new GUIContent("沿 Z 轴对称翻转"), false, () => Edit(() => LevelOps.MirrorZAxis(_asset.data)));
+                menu.AddItem(new GUIContent("沿 X 轴对称翻转"), false, () => Edit(() => LevelOps.MirrorXAxis(_asset.data)));
+                menu.AddItem(new GUIContent("逆时针转 90°"), false, () => Edit(() => LevelOps.RotateCCW(_asset.data)));
+                menu.AddItem(new GUIContent("顺时针转 90°"), false, () => Edit(() => LevelOps.RotateCW(_asset.data)));
             }
 
             // 直接传按钮矩形：菜单落在按钮正下方
@@ -335,13 +408,15 @@ namespace Sokoban3D.Framework.EditorTools
             SceneView.RepaintAll();
         }
 
-        // 修改关卡数据统一走这里：无实际变化则不记录撤销、不置脏
+        // 修改关卡数据统一走这里：无实际变化则不记录撤销、不置脏。
+        // 每次改完都跑一次 ResyncHeights：可叠加机关自动"落地 + 顺位压实"（浮空 / 断档直接掉到地面）。
         void Edit(System.Action mutate)
         {
             if (_asset == null) return;
 
             var before = Clone(_asset.data);
             mutate();
+            ResyncHeights(_asset.data);   // 结算：贴地 + 压实叠放（幂等，无变化时不会误记撤销）
 
             string afterJson = LevelIO.ToJson(_asset.data, false);
             if (afterJson == LevelIO.ToJson(before, false)) return;
@@ -399,8 +474,8 @@ namespace Sokoban3D.Framework.EditorTools
             EditorGUILayout.LabelField("关卡列表（" + LevelsDir + "）", EditorStyles.miniLabel);
 
             var paths = LevelPaths();
-            float h = Mathf.Min(132f, 24f * Mathf.Max(1, paths.Count) + 6f);
-            _levelScroll = EditorGUILayout.BeginScrollView(_levelScroll, GUILayout.Height(h));
+            // 占满窗口剩余高度（关卡多了直接在里面滚）
+            _levelScroll = EditorGUILayout.BeginScrollView(_levelScroll, GUILayout.ExpandHeight(true));
 
             foreach (var p in paths)
             {
@@ -435,13 +510,13 @@ namespace Sokoban3D.Framework.EditorTools
         void RefreshIssues()
         {
             _issues.Clear();
-            if (_asset != null) _issues.AddRange(LevelValidator.Validate(_asset.data));
+            if (_asset != null) _issues.AddRange(LevelValidator.Validate(_asset.data, _registry));
         }
 
         int CountErrors()
         {
             // 不改 _issues（避免在两次 pass 之间改变控件数量）
-            var list = LevelValidator.Validate(_asset.data);
+            var list = LevelValidator.Validate(_asset.data, _registry);
             int n = 0;
             for (int i = 0; i < list.Count; i++)
             {
@@ -450,20 +525,37 @@ namespace Sokoban3D.Framework.EditorTools
             return n;
         }
 
+        bool _styleBuilt;
+        bool _styleProSkin;
+
         GUIStyle IssueStyle(LevelIssueType t)
         {
-            if (_errStyle == null)
+            // 缓存的 GUIStyle 会留着"旧皮肤"的 hover/focused 文字色（浅色皮肤下就是黑，看起来像整体变黑）
+            // → 皮肤变了就重建，并且 hover/active/focused 也设成同色。
+            if (!_styleBuilt || _styleProSkin != EditorGUIUtility.isProSkin)
             {
-                _errStyle = new GUIStyle(EditorStyles.label);
-                _errStyle.normal.textColor = new Color(1f, 0.42f, 0.42f);
-                _warnStyle = new GUIStyle(EditorStyles.label);
-                _warnStyle.normal.textColor = new Color(1f, 0.80f, 0.30f);
-                _infoStyle = new GUIStyle(EditorStyles.label);
-                _infoStyle.normal.textColor = new Color(0.70f, 0.80f, 1f);
+                _styleBuilt = true;
+                _styleProSkin = EditorGUIUtility.isProSkin;
+
+                _errStyle = MakeIssueStyle(new Color(1f, 0.42f, 0.42f));
+                _warnStyle = MakeIssueStyle(new Color(1f, 0.80f, 0.30f));
+                _infoStyle = MakeIssueStyle(new Color(0.70f, 0.80f, 1f));
             }
+
             if (t == LevelIssueType.Error) return _errStyle;
             if (t == LevelIssueType.Warning) return _warnStyle;
             return _infoStyle;
+        }
+
+        static GUIStyle MakeIssueStyle(Color c)
+        {
+            var s = new GUIStyle(EditorStyles.label);
+            s.normal.textColor = c;
+            s.hover.textColor = c;
+            s.active.textColor = c;
+            s.focused.textColor = c;
+            s.onNormal.textColor = c;
+            return s;
         }
 
         void DrawIssues()
@@ -550,6 +642,7 @@ namespace Sokoban3D.Framework.EditorTools
             {
                 var it = _issues[i];
                 if (!it.hasCell) continue;
+                if (it.type == LevelIssueType.Info) continue;   // 提示不画框，免得和警告混在一起
                 Handles.color = it.type == LevelIssueType.Error
                     ? new Color(1f, 0.20f, 0.20f, 1f)
                     : new Color(1f, 0.80f, 0.20f, 1f);
@@ -614,7 +707,16 @@ namespace Sokoban3D.Framework.EditorTools
         void DrawToolModes()
         {
             EditorGUILayout.Space();
-            _mode = (ToolMode)GUILayout.Toolbar((int)_mode, new[] { "放置", "擦除", "矩形", "吸管" });
+
+            // 「矩形」工具已删：放置 / 擦除现在都支持"按下拖动 = 矩形"（单点 = 1×1），
+            // 矩形工具变成纯重复项，容易让人犹豫。旧的序列化值 Rect 会落到"放置"。
+            var modes = new[] { ToolMode.Paint, ToolMode.Erase, ToolMode.Pick };
+            int cur = 0;
+            for (int i = 0; i < modes.Length; i++)
+            {
+                if (modes[i] == _mode) cur = i;
+            }
+            _mode = modes[GUILayout.Toolbar(cur, new[] { "放置", "擦除", "吸管" })];
         }
 
         // ======================= 属性编辑（随关卡"打掉重做"） =======================
@@ -632,20 +734,24 @@ namespace Sokoban3D.Framework.EditorTools
             }
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("关卡 ID", _asset.data.id);
 
-            // ---- 统一输入样式：标签独占一行，输入框下接一整行（全宽）----
+            // 关卡 ID：可改，改了等于重命名文件（会先弹确认）。与 长/宽 同款"标签+输入框"一行。
+            string newId = DelayedTextRow("关卡 ID", _asset.data.id);
+            if (newId != _asset.data.id) RenameLevel(newId);
 
-            EditorGUILayout.LabelField("关卡名称");
-            string nm = EditorGUILayout.DelayedTextField(_asset.data.name);
+            // 关卡名称：同款一行
+            string nm = DelayedTextRow("关卡名称", _asset.data.name);
             if (nm != _asset.data.name) Edit(() => _asset.data.name = nm);
 
+            // 关卡提示：保留整行大输入框
             EditorGUILayout.LabelField("关卡提示");
             string hint = EditorGUILayout.DelayedTextField(_asset.data.hint);
             if (hint != _asset.data.hint) Edit(() => _asset.data.hint = hint);
 
-            int sx = Mathf.Clamp(EditorGUILayout.DelayedIntField("长 (X)", _asset.data.size.x), 1, MaxSize);
-            int sz = Mathf.Clamp(EditorGUILayout.DelayedIntField("宽 (Z)", _asset.data.size.z), 1, MaxSize);
+            // 注意：不要把标签交给 DelayedIntField —— Unity 的"拖标签改数值"就在标签上，
+            // 所以这里自己画标签、输入框用无标签版（避免误拖改数值）。
+            int sx = Mathf.Clamp(DelayedIntRow("长 (X)", _asset.data.size.x), 1, MaxSize);
+            int sz = Mathf.Clamp(DelayedIntRow("宽 (Z)", _asset.data.size.z), 1, MaxSize);
             if (sx != _asset.data.size.x || sz != _asset.data.size.z)
             {
                 Edit(() =>
@@ -663,7 +769,7 @@ namespace Sokoban3D.Framework.EditorTools
             EditorGUILayout.LabelField("地形 / 机关",
                 _asset.data.terrain.Count + " / " + (_asset.data.objects.Count + _asset.data.markers.Count));
 
-            int bh = Mathf.Clamp(EditorGUILayout.DelayedIntField("底面高度", _asset.data.baseHeight), 0, 10);
+            int bh = Mathf.Clamp(DelayedIntRow("底面高度", _asset.data.baseHeight), 0, 10);
             if (bh != _asset.data.baseHeight)
             {
                 Edit(() =>
@@ -846,8 +952,8 @@ namespace Sokoban3D.Framework.EditorTools
                         EditorGUI.DrawRect(new Rect(rect.x + 6f, rect.y + 5f, 22f, rect.height - 10f), t.color);
                     }
 
-                    int minH = slope ? 2 : 1;   // 坡最低柱高 = 2（0~1 实心柱 + 1~2 坡度段）
-                    _blockHeight = Mathf.Clamp(EditorGUILayout.DelayedIntField("柱高", _blockHeight), minH, 10);
+                    int minH = 1;   // 坡也允许柱高 1（= 只有坡、没有下方立柱）
+                    _blockHeight = Mathf.Clamp(DelayedIntRow("柱高", _blockHeight), minH, 10);
 
                     if (slope)
                     {
@@ -872,7 +978,7 @@ namespace Sokoban3D.Framework.EditorTools
 
                 if (_brush != null && _brush.id == "unlock_wall")
                 {
-                    _mechHeight = Mathf.Clamp(EditorGUILayout.IntField("墙高度", _mechHeight), 1, 20);
+                    _mechHeight = Mathf.Clamp(DelayedIntRow("墙高度", _mechHeight), 1, 9);   // 可解锁墙 1~9
                 }
 
                 if (_brush != null && (_brush.id == "button" || _brush.id == "unlock_wall"))
@@ -1040,12 +1146,13 @@ namespace Sokoban3D.Framework.EditorTools
             foreach (var o in data.objects)
             {
                 if (!Near(o.pos, pivot, cs, r2)) continue;
-                int y = WalkLevelAt(data, o.pos.x, o.pos.z);
+                int y = o.pos.y;   // 用各自记录的叠放高度（不要再取地面高，否则叠层会画在同一层）
 
                 if (o.type == "slope_box")
                 {
-                    // 坡度箱：贴地、0.7 底面、高 1 格的楔形（削面方向 = 朝向）
-                    WireWedge(new Vector3(o.pos.x * cs, y * cs, o.pos.z * cs), o.dir, cs * 0.7f, cs, ColorOf(o.type));
+                    // 坡度箱：与普通箱子同位置同大小（0.7 立方、浮在格中心），只是顶面削到 25%
+                    var basePos = new Vector3(o.pos.x * cs, y * cs + cs * (0.5f - 0.7f * 0.5f), o.pos.z * cs);
+                    WireWedge(basePos, o.dir, cs * 0.7f, cs * 0.7f, ColorOf(o.type));
                 }
                 else
                 {
@@ -1061,16 +1168,22 @@ namespace Sokoban3D.Framework.EditorTools
             foreach (var m in data.markers)
             {
                 if (!Near(m.pos, pivot, cs, r2)) continue;
-                int y = WalkLevelAt(data, m.pos.x, m.pos.z);
+                int y = m.pos.y;   // 标记多数贴地，但出生点可以叠在箱子上
 
                 if (m.type == "button")
                 {
+                    // 与游玩态一致：直径 0.35 的球，球心落在地面 → 露半球
                     float rad = 0.175f * cs;
-                    WireSphere(new Vector3(m.pos.x * cs, y * cs + rad, m.pos.z * cs), rad, MechanismColors.Get(IntColor(m.color)));
+                    WireSphere(new Vector3(m.pos.x * cs, y * cs, m.pos.z * cs), rad, MechanismColors.Get(IntColor(m.color)));
                 }
                 else if (m.type == "unlock_wall")
                 {
                     WireCylinder(new Vector3(m.pos.x * cs, y * cs, m.pos.z * cs), 0.45f * cs, Mathf.Max(1, m.height) * cs, MechanismColors.Get(IntColor(m.color)));
+                }
+                else if (m.type == "target")
+                {
+                    // 与游玩态一致：空心方框（贴地、不占高度）
+                    WireTargetFrame(new Int3(m.pos.x, y, m.pos.z), cs);
                 }
                 else
                 {
@@ -1111,6 +1224,29 @@ namespace Sokoban3D.Framework.EditorTools
             Handles.DrawWireDisc(c, Vector3.up, r);
             Handles.DrawWireDisc(c, Vector3.right, r);
             Handles.DrawWireDisc(c, Vector3.forward, r);
+        }
+
+        // 抵达点：和游玩态一致的空心方框（内外两层线框叠出"框"的厚度），贴地、不占高度
+        void WireTargetFrame(Int3 pos, float cs)
+        {
+            Handles.color = ColorOf("target");
+
+            float outerHalf = cs * 0.87f * 0.5f;                       // markerScale 同游玩态
+            float barT = Mathf.Max(0.08f * cs, 0.02f);
+            float innerHalf = Mathf.Max(0.02f, outerHalf - barT);
+            var c = new Vector3(pos.x * cs, pos.y * cs + cs * 0.04f, pos.z * cs);
+
+            WireSquare(c, outerHalf);
+            WireSquare(c, innerHalf);
+        }
+
+        void WireSquare(Vector3 c, float half)
+        {
+            var a = c + new Vector3(-half, 0f, -half);
+            var b = c + new Vector3( half, 0f, -half);
+            var d = c + new Vector3( half, 0f,  half);
+            var e = c + new Vector3(-half, 0f,  half);
+            Handles.DrawAAPolyLine(_lineWidth, a, b, d, e, a);
         }
 
         void WireCylinder(Vector3 baseCenter, float radius, float height, Color color)
@@ -1306,7 +1442,7 @@ namespace Sokoban3D.Framework.EditorTools
             {
                 if (_terrainBrush == TerrainBrush.Slope)
                 {
-                    int sh = Mathf.Max(2, _blockHeight);   // 坡最低柱高 = 2
+                    int sh = Mathf.Max(1, _blockHeight);   // 坡柱高下限 1（纯坡）
                     WireSlope(new Int3(cell.x, sh - 1, cell.z), _blockSlopeDir, Handles.color, cs);
                 }
                 else
@@ -1319,10 +1455,18 @@ namespace Sokoban3D.Framework.EditorTools
             {
                 float h = _brush != null ? HeightOf(_brush.id) : 0.24f;
                 float bh = cs * Mathf.Max(0.2f, h);
-                WireBox(new Vector3(cell.x * cs, planeY + bh * 0.5f, cell.z * cs), new Vector3(cs, bh, cs));
+
+                // 预览也按真实落点：可叠加类会叠在已有机关之上（地面高 + 已有件数）
+                float previewY = planeY;
+                if (_brush != null && StackKindOf(_brush.id) == MechStack.Stackable)
+                {
+                    previewY = (WalkLevelAt(data, cell.x, cell.z) + StackCountAtXZ(data, cell.x, cell.z)) * cs;
+                }
+
+                WireBox(new Vector3(cell.x * cs, previewY + bh * 0.5f, cell.z * cs), new Vector3(cs, bh, cs));
             }
 
-            if (_mode == ToolMode.Rect && _rectActive)
+            if (_rectActive)
             {
                 Handles.color = new Color(0.4f, 1f, 0.5f, 0.95f);
                 int rx0 = Mathf.Min(_rectStart.x, _rectEnd.x), rx1 = Mathf.Max(_rectStart.x, _rectEnd.x);
@@ -1331,24 +1475,30 @@ namespace Sokoban3D.Framework.EditorTools
                         new Vector3((rx1 - rx0 + 1) * cs, cs, (rz1 - rz0 + 1) * cs));
             }
 
+            // 放置 / 擦除：按下记起点、拖动拉矩形、松开一次性应用。
+            // 单点 = 1×1 矩形，拖动 = 矩形（"一个工具两种用法"）；吸管仍是即时点击。
             if (e.type == EventType.MouseDown && e.button == 0)
             {
-                switch (_mode)
+                if (_mode == ToolMode.Pick)
                 {
-                    case ToolMode.Paint: Place(cell); break;
-                    case ToolMode.Erase: Erase(cell); break;
-                    case ToolMode.Rect: _rectStart = cell; _rectEnd = cell; _rectActive = true; break;
-                    case ToolMode.Pick: Pick(cell); break;
+                    Pick(cell);
+                    e.Use();
                 }
-                e.Use();
+                else
+                {
+                    _rectStart = cell;
+                    _rectEnd = cell;
+                    _rectActive = true;
+                    e.Use();
+                }
             }
-            else if (e.type == EventType.MouseDrag && e.button == 0 && _mode == ToolMode.Rect && _rectActive)
+            else if (e.type == EventType.MouseDrag && e.button == 0 && _rectActive)
             {
                 _rectEnd = cell;
                 sv.Repaint();
                 e.Use();
             }
-            else if (e.type == EventType.MouseUp && e.button == 0 && _mode == ToolMode.Rect && _rectActive)
+            else if (e.type == EventType.MouseUp && e.button == 0 && _rectActive)
             {
                 _rectActive = false;
                 FillRect(_rectStart, _rectEnd);
@@ -1358,45 +1508,70 @@ namespace Sokoban3D.Framework.EditorTools
 
         // ---------- 编辑数据 ----------
 
-        void Place(Int3 cell)
+        // 已弃用（单格放置已并入 FillRect：单点 = 1×1 矩形，拖动 = 矩形）
+        // void Place(Int3 cell)
+        // {
+        //     if (_asset == null) return;
+        //     var data = _asset.data;
+        //     int x = cell.x;
+        //     int z = cell.z;
+        //     Edit(() => ApplyBrush(data, x, z));
+        // }
+
+        // ---------- 机关分类（叠加规则） ----------
+        // 标记类（抵达点 / 按钮）：高 0、只能贴地、每格限 1 个；同格上面可以再叠别的东西
+        // 独占类（可破坏墙）：只能贴地，且同格不能有任何其他机关
+        // 可叠加类（出生点 / 箱子 / 坡度箱）：可以叠在别的上面，也可以自己叠
+        enum MechStack { Marker, Exclusive, Stackable }
+
+        static MechStack StackKindOf(string id)
         {
-            if (_asset == null) return;
-            var data = _asset.data;
-            int x = cell.x;
-            int z = cell.z;
+            if (id == "target" || id == "button") return MechStack.Marker;
+            if (id == "unlock_wall") return MechStack.Exclusive;
+            return MechStack.Stackable;   // spawn / box / slope_box
+        }
 
-            // 单格的无变化检查（矩形填充不逐个检查，交给 Edit 的统一比较）
-            if (_category == "terrain")
+        // 该格"可叠加机关"的件数（决定下一件放第几层）
+        static int StackCountAtXZ(LevelData data, int x, int z)
+        {
+            int n = 0;
+            for (int i = 0; i < data.objects.Count; i++)
             {
-                var existing = TerrainAtXZ(data, x, z);
-                if (_terrainBrush == TerrainBrush.Base)
-                {
-                    if (existing == null) return;
-                }
-                else
-                {
-                    bool slope = _terrainBrush == TerrainBrush.Slope;
-                    int colH = Mathf.Max(slope ? 2 : 1, _blockHeight);
-                    if (existing != null && existing.type == _blockMaterialId && existing.pos.y == colH - 1
-                        && existing.slope == slope
-                        && (!slope || existing.dir == _blockSlopeDir)) return;
-                }
+                var o = data.objects[i];
+                if (o.pos.x == x && o.pos.z == z) n++;
             }
-            else
+            for (int i = 0; i < data.markers.Count; i++)
             {
-                if (_brush == null) return;
-                var eo0 = ObjectAtXZ(data, x, z);
-                var em0 = MarkerAtXZ(data, x, z);
-                if (_brush.storeKind == "object" && em0 == null && eo0 != null && eo0.type == _brush.id
-                    && (_brush.id != "slope_box" || eo0.dir == _mechDir)) return;
-
-                string wantColor = (_brush.id == "button" || _brush.id == "unlock_wall") ? _mechColor.ToString() : "";
-                int wantHeight = _brush.id == "unlock_wall" ? Mathf.Max(1, _mechHeight) : 1;
-                if (_brush.storeKind == "marker" && eo0 == null && em0 != null
-                    && em0.type == _brush.id && em0.color == wantColor && em0.height == wantHeight) return;
+                var m = data.markers[i];
+                if (m.pos.x == x && m.pos.z == z && StackKindOf(m.type) == MechStack.Stackable) n++;
             }
+            return n;
+        }
 
-            Edit(() => ApplyBrush(data, x, z));
+        static bool HasExclusiveAtXZ(LevelData data, int x, int z)
+        {
+            for (int i = 0; i < data.markers.Count; i++)
+            {
+                var m = data.markers[i];
+                if (m.pos.x == x && m.pos.z == z && StackKindOf(m.type) == MechStack.Exclusive) return true;
+            }
+            return false;
+        }
+
+        // 该格是否已有"非可破坏墙"的机关（物件 / 标记类）→ 有的话独占类不能放
+        static bool HasNonWallAtXZ(LevelData data, int x, int z)
+        {
+            for (int i = 0; i < data.objects.Count; i++)
+            {
+                var o = data.objects[i];
+                if (o.pos.x == x && o.pos.z == z) return true;   // 物件都属于可叠加类
+            }
+            for (int i = 0; i < data.markers.Count; i++)
+            {
+                var m = data.markers[i];
+                if (m.pos.x == x && m.pos.z == z && StackKindOf(m.type) != MechStack.Exclusive) return true;
+            }
+            return false;
         }
 
         // 在单格应用当前画笔（不做撤销/脏处理）
@@ -1408,7 +1583,7 @@ namespace Sokoban3D.Framework.EditorTools
                 if (_terrainBrush != TerrainBrush.Base)
                 {
                     bool slope = _terrainBrush == TerrainBrush.Slope;
-                    int colH = Mathf.Max(slope ? 2 : 1, _blockHeight);   // 坡最低柱高 = 2
+                    int colH = Mathf.Max(1, _blockHeight);   // 坡柱高下限 1（纯坡）
                     var te = new TerrainEntry { type = _blockMaterialId, pos = new Int3(x, colH - 1, z), slope = slope };
                     if (slope) te.dir = _blockSlopeDir;
                     data.terrain.Add(te);
@@ -1418,43 +1593,71 @@ namespace Sokoban3D.Framework.EditorTools
             }
 
             if (_brush == null) return;
-            int y = WalkLevelAt(data, x, z);
-            if (y <= 0) return;
+            int ground = WalkLevelAt(data, x, z);
+            if (ground <= 0) return;
 
-            RemoveObjectsAtXZ(data, x, z);
-            RemoveMarkersAtXZ(data, x, z);
+            var kind = StackKindOf(_brush.id);
 
-            if (_brush.storeKind == "object")
+            // 独占类（可破坏墙）：格子里**只有墙**时允许直接替换（换高度 / 换颜色）；
+            // 若同格有标记 / 可叠加物 → 拒绝（无操作）
+            if (kind == MechStack.Exclusive && HasNonWallAtXZ(data, x, z)) return;
+            // 其它类：同格已有独占件 → 也拒绝
+            if (kind != MechStack.Exclusive && HasExclusiveAtXZ(data, x, z)) return;
+
+            if (kind == MechStack.Stackable)
             {
-                var oe = new ObjectEntry { type = _brush.id, pos = new Int3(x, y, z) };
-                if (_brush.id == "slope_box") oe.dir = _mechDir;
-                data.objects.Add(oe);
-            }
-            else
-            {
-                string color = (_brush.id == "button" || _brush.id == "unlock_wall") ? _mechColor.ToString() : "";
-                int height = _brush.id == "unlock_wall" ? Mathf.Max(1, _mechHeight) : 1;
-                int player = _brush.id == "spawn" ? _mechPlayer : -1;
+                // 一格最多叠 9 个可叠加机关；到顶后再放无反应
+                if (StackCountAtXZ(data, x, z) >= 9) return;
 
-                // 出生点编号唯一：同编号已存在 → 先把旧的挪掉
-                if (_brush.id == "spawn")
+                if (_brush.storeKind == "object")
                 {
-                    for (int i = data.markers.Count - 1; i >= 0; i--)
-                    {
-                        var mm = data.markers[i];
-                        if (mm.type == "spawn" && mm.player == player) data.markers.RemoveAt(i);
-                    }
+                    int y = ground + StackCountAtXZ(data, x, z);   // 可叠加：落在已有件之上
+                    var oe = new ObjectEntry { type = _brush.id, pos = new Int3(x, y, z) };
+                    if (_brush.id == "slope_box") oe.dir = _mechDir;
+                    data.objects.Add(oe);
                 }
-
-                data.markers.Add(new MarkerEntry
+                else
                 {
-                    type = _brush.id,
-                    pos = new Int3(x, y, z),
-                    player = player,
-                    color = color,
-                    height = height
-                });
+                    int player = _brush.id == "spawn" ? _mechPlayer : -1;
+
+                    // 出生点编号唯一：同编号已存在 → 先把旧的挪掉（再算层高，避免把旧的算进去）
+                    if (_brush.id == "spawn")
+                    {
+                        for (int i = data.markers.Count - 1; i >= 0; i--)
+                        {
+                            var mm = data.markers[i];
+                            if (mm.type == "spawn" && mm.player == player) data.markers.RemoveAt(i);
+                        }
+                    }
+
+                    int y = ground + StackCountAtXZ(data, x, z);
+                    data.markers.Add(new MarkerEntry { type = _brush.id, pos = new Int3(x, y, z), player = player, color = "", height = 1 });
+                }
+                return;
             }
+
+            // 标记类：每格限 1 个 **标记类**（同格的箱子 / 出生点等可叠加件不动它）。
+            // 标记贴地（y = 地面高）、不占高度，所以叠在上面的东西照旧。
+            for (int i = data.markers.Count - 1; i >= 0; i--)
+            {
+                var mm = data.markers[i];
+                if (mm.pos.x != x || mm.pos.z != z) continue;
+
+                // 标记类：清掉该格其它标记（出生点等可叠加件不替换）
+                if (kind == MechStack.Marker && StackKindOf(mm.type) == MechStack.Marker)
+                {
+                    data.markers.RemoveAt(i);
+                }
+                // 独占类：清掉旧的可破坏墙（允许直接换高度 / 换颜色）
+                else if (kind == MechStack.Exclusive && StackKindOf(mm.type) == MechStack.Exclusive)
+                {
+                    data.markers.RemoveAt(i);
+                }
+            }
+
+            string color = (_brush.id == "unlock_wall" || _brush.id == "button") ? _mechColor.ToString() : "";
+            int height = _brush.id == "unlock_wall" ? Mathf.Max(1, _mechHeight) : 1;
+            data.markers.Add(new MarkerEntry { type = _brush.id, pos = new Int3(x, ground, z), player = -1, color = color, height = height });
         }
 
         // 矩形填充（一次编辑、一次撤销）
@@ -1465,11 +1668,17 @@ namespace Sokoban3D.Framework.EditorTools
             int x0 = Mathf.Min(a.x, b.x), x1 = Mathf.Max(a.x, b.x);
             int z0 = Mathf.Min(a.z, b.z), z1 = Mathf.Max(a.z, b.z);
 
+            bool erase = _mode == ToolMode.Erase;
             Edit(() =>
             {
                 for (int x = x0; x <= x1; x++)
                 {
-                    for (int z = z0; z <= z1; z++) ApplyBrush(data, x, z);
+                    for (int z = z0; z <= z1; z++)
+                    {
+                        // 擦除模式：每格擦一个；放置模式：放不下就跳过这格（"只放能放的"）
+                        if (erase) EraseCell(data, x, z);
+                        else ApplyBrush(data, x, z);
+                    }
                 }
             });
         }
@@ -1541,24 +1750,29 @@ namespace Sokoban3D.Framework.EditorTools
             return null;
         }
 
+        // 该格最上面的物件 / 标记（叠放时返回最高的那个）
         static ObjectEntry ObjectAtXZ(LevelData data, int x, int z)
         {
+            ObjectEntry best = null;
             for (int i = 0; i < data.objects.Count; i++)
             {
                 var o = data.objects[i];
-                if (o.pos.x == x && o.pos.z == z) return o;
+                if (o.pos.x != x || o.pos.z != z) continue;
+                if (best == null || o.pos.y > best.pos.y) best = o;
             }
-            return null;
+            return best;
         }
 
         static MarkerEntry MarkerAtXZ(LevelData data, int x, int z)
         {
+            MarkerEntry best = null;
             for (int i = 0; i < data.markers.Count; i++)
             {
                 var m = data.markers[i];
-                if (m.pos.x == x && m.pos.z == z) return m;
+                if (m.pos.x != x || m.pos.z != z) continue;
+                if (best == null || m.pos.y > best.pos.y) best = m;
             }
-            return null;
+            return best;
         }
 
         static int WalkLevelAt(LevelData data, int x, int z)
@@ -1580,64 +1794,125 @@ namespace Sokoban3D.Framework.EditorTools
             return data.baseHeight;
         }
 
-        // 让所有物件 / 标记的 y 与所在柱高保持一致（柱高改动后数据里的 y 会过期）
+        static long CellKey(int x, int z) { return ((long)x << 32) ^ (uint)z; }
+
+        // 柱高改动后重排机关高度：
+        //   标记类 / 独占类 → 贴地（y = 地面高）
+        //   可叠加类 → 从地面高起，按原有上下顺序依次 +1（保持叠放关系）
         static void ResyncHeights(LevelData data)
         {
+            var groups = new Dictionary<long, List<(int y, ObjectEntry o, MarkerEntry m)>>();
+            var groundCache = new Dictionary<long, int>();
+
             for (int i = 0; i < data.objects.Count; i++)
             {
                 var o = data.objects[i];
-                o.pos.y = WalkLevelAt(data, o.pos.x, o.pos.z);
+                long k = CellKey(o.pos.x, o.pos.z);
+                List<(int, ObjectEntry, MarkerEntry)> l;
+                if (!groups.TryGetValue(k, out l)) { l = new List<(int, ObjectEntry, MarkerEntry)>(); groups[k] = l; }
+                l.Add((o.pos.y, o, null));
             }
             for (int i = 0; i < data.markers.Count; i++)
             {
                 var m = data.markers[i];
-                m.pos.y = WalkLevelAt(data, m.pos.x, m.pos.z);
+                if (StackKindOf(m.type) != MechStack.Stackable)
+                {
+                    m.pos.y = WalkLevelAt(data, m.pos.x, m.pos.z);   // 贴地
+                    continue;
+                }
+                long k = CellKey(m.pos.x, m.pos.z);
+                List<(int, ObjectEntry, MarkerEntry)> l;
+                if (!groups.TryGetValue(k, out l)) { l = new List<(int, ObjectEntry, MarkerEntry)>(); groups[k] = l; }
+                l.Add((m.pos.y, null, m));
+            }
+
+            foreach (var kv in groups)
+            {
+                var list = kv.Value;
+                list.Sort((a, b) => a.y.CompareTo(b.y));
+
+                var first = list[0].o != null ? list[0].o.pos : list[0].m.pos;
+                int ground = WalkLevelAt(data, first.x, first.z);
+
+                for (int i = 0; i < list.Count; i++)
+                {
+                    int y = ground + i;
+                    if (list[i].o != null) list[i].o.pos.y = y;
+                    else list[i].m.pos.y = y;
+                }
             }
         }
 
-        void Erase(Int3 cell)
+        // 已弃用（单格擦除已并入 FillRect：单点 = 1×1 矩形，拖动 = 矩形擦）
+        // void Erase(Int3 cell)
+        // {
+        //     if (_asset == null) return;
+        //     var data = _asset.data;
+        //     int x = cell.x;
+        //     int z = cell.z;
+        //
+        //     var eo = ObjectAtXZ(data, x, z);
+        //     var em = MarkerAtXZ(data, x, z);
+        //     var et = TerrainAtXZ(data, x, z);
+        //
+        //     if (_category == "terrain")
+        //     {
+        //         bool willChange;
+        //         if (eo != null || em != null) willChange = true;
+        //         else if (et != null) willChange = et.type != "void";
+        //         else willChange = true; // 裸格 → 写成显式虚空
+        //         if (!willChange) return;
+        //     }
+        //     else
+        //     {
+        //         if (eo == null && em == null) return;
+        //     }
+        //
+        //     Edit(() => EraseCell(data, x, z));
+        // }
+
+        // 擦除单格（不含撤销/脏处理）；矩形擦除也复用它
+        void EraseCell(LevelData data, int x, int z)
         {
-            if (_asset == null) return;
-            var data = _asset.data;
-            int x = cell.x;
-            int z = cell.z;
-
-            var eo = ObjectAtXZ(data, x, z);
-            var em = MarkerAtXZ(data, x, z);
-            var et = TerrainAtXZ(data, x, z);
-
             if (_category == "terrain")
             {
-                bool willChange;
-                if (eo != null || em != null) willChange = true;
-                else if (et != null) willChange = et.type != "void";
-                else willChange = true; // 裸格 → 写成显式虚空
-                if (!willChange) return;
+                // 地形没了 → 上面的机关失去支撑，一起消失
+                RemoveObjectsAtXZ(data, x, z);
+                RemoveMarkersAtXZ(data, x, z);
+                RemoveTerrainAtXZ(data, x, z);
+
+                // 显式虚空：标记"这是被挖掉的真虚空"（与裸格区分）
+                data.terrain.Add(new TerrainEntry { type = "void", pos = new Int3(x, 0, z) });
             }
             else
             {
-                if (eo == null && em == null) return;
+                // 机关：点一下删一个，从最上面那个开始（同高度时优先删箱子/出生点这类实体）
+                EraseTopMech(data, x, z);
+            }
+        }
+
+        static void EraseTopMech(LevelData data, int x, int z)
+        {
+            ObjectEntry topO = null;
+            MarkerEntry topM = null;
+
+            for (int i = 0; i < data.objects.Count; i++)
+            {
+                var o = data.objects[i];
+                if (o.pos.x == x && o.pos.z == z && (topO == null || o.pos.y > topO.pos.y)) topO = o;
+            }
+            for (int i = 0; i < data.markers.Count; i++)
+            {
+                var m = data.markers[i];
+                if (m.pos.x == x && m.pos.z == z && (topM == null || m.pos.y > topM.pos.y)) topM = m;
             }
 
-            Edit(() =>
-            {
-                if (_category == "terrain")
-                {
-                    // 地形没了 → 上面的机关失去支撑，一起消失
-                    RemoveObjectsAtXZ(data, x, z);
-                    RemoveMarkersAtXZ(data, x, z);
-                    RemoveTerrainAtXZ(data, x, z);
+            if (topO == null && topM == null) return;
+            if (topO == null) { data.markers.Remove(topM); return; }
+            if (topM == null) { data.objects.Remove(topO); return; }
 
-                    // 显式虚空：标记"这是被挖掉的真虚空"（与裸格区分）
-                    data.terrain.Add(new TerrainEntry { type = "void", pos = new Int3(x, 0, z) });
-                }
-                else
-                {
-                    // 只擦机关，不动地形
-                    RemoveObjectsAtXZ(data, x, z);
-                    RemoveMarkersAtXZ(data, x, z);
-                }
-            });
+            if (topO.pos.y >= topM.pos.y) data.objects.Remove(topO);
+            else data.markers.Remove(topM);
         }
 
         static void RemoveTerrainAtXZ(LevelData data, int x, int z)
@@ -1717,6 +1992,29 @@ namespace Sokoban3D.Framework.EditorTools
             SceneView.RepaintAll();
         }
 
+        // 关闭当前关卡：回到"未选关卡"的列表界面（延后到下一帧 Layout 执行，和开/新一致）
+        void CloseLevel()
+        {
+            if (_asset == null) return;
+            s_pendingClose = true;
+            Repaint();
+        }
+
+        void ApplyCloseLevel()
+        {
+            _asset = null;
+            _path = null;
+            _dirty = false;
+            _solveTested = false;
+            _issues.Clear();
+            s_hasSaved = false;
+            s_saved = null;
+            s_undo.Clear();
+            s_redo.Clear();
+            s_propFresh = true;   // 下次打开时属性面板重建
+            SceneView.RepaintAll();
+        }
+
         // 延后到主窗口下一帧 OnGUI 开头执行
         void OpenLevelPath(string path)
         {
@@ -1752,6 +2050,48 @@ namespace Sokoban3D.Framework.EditorTools
             s_redo.Clear();
             s_propFresh = true;   // 属性面板按新关卡重建
             SceneView.RepaintAll();
+        }
+
+        // 改"关卡 ID" = 重命名关卡文件（id 必须等于文件名）。
+        // 未保存过的新关卡只改内存里的 id；已保存的先弹确认，再 RenameAsset。
+        void RenameLevel(string newId)
+        {
+            if (_asset == null) return;
+
+            newId = (newId ?? "").Trim();
+            if (newId.Length == 0 || newId == _asset.data.id) return;
+
+            if (string.IsNullOrEmpty(_path))
+            {
+                Edit(() => _asset.data.id = newId);   // 首次保存时文件名仍以"另存为"对话框为准
+                return;
+            }
+
+            bool ok = EditorUtility.DisplayDialog(
+                "重命名关卡",
+                "把关卡文件重命名为「" + newId + ".json」吗？\n\n注意：存档记录是按文件名存的，改名后这一关的通关进度会对不上。",
+                "重命名", "取消");
+            if (!ok) return;
+
+            EndEditing();   // 抢焦点前先结束编辑，避免 Layout 被 ExitGUI 打断
+
+            string err = AssetDatabase.RenameAsset(_path, newId);
+            if (!string.IsNullOrEmpty(err))
+            {
+                EditorUtility.DisplayDialog("重命名失败", err, "好");
+                return;
+            }
+
+            string dir = System.IO.Path.GetDirectoryName(_path).Replace('\\', '/');
+            AssetDatabase.Refresh();
+
+            _path = dir + "/" + newId + ".json";
+            _asset.data.id = newId;
+            _dirty = false;
+            s_hasSaved = true;
+            s_saved = LevelIO.ToJson(_asset.data, false);
+            Debug.Log("[关卡编辑器] 已重命名为: " + _path);
+            Repaint();
         }
 
         bool SaveLevel()
@@ -1819,8 +2159,8 @@ namespace Sokoban3D.Framework.EditorTools
     public class NewLevelPopup : EditorWindow
     {
         public LevelEditorWindow owner;
-        int _len = 9;
-        int _wid = 9;
+        int _len = 5;
+        int _wid = 5;
 
         void OnGUI()
         {

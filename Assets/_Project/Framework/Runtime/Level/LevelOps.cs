@@ -39,32 +39,86 @@ namespace Sokoban3D.Framework
             return any;
         }
 
-        // 向外加一列 / 一行，新格子默认填"底面块"（用 baseMaterial，柱高 1）。
+        // 向外加一列 / 一行：新格子**不写显式地形**，直接用"底面"（由 baseHeight / baseMaterial 决定）。
+        // 早期版本给每格塞了一条 `baseMaterial / pos.y = 0` 的显式块，看起来像"高 1 的墙"，已改掉。
         // dir: 0 = +X 边加一列, 1 = +Z 边加一行, 2 = -X 边加一列, 3 = -Z 边加一行
         public static void AddLine(LevelData data, int dir)
         {
             if (dir == 0 || dir == 2)
             {
-                int at = (dir == 0) ? data.size.x : 0;
                 if (dir == 2) ShiftX(data);
-
-                for (int z = 0; z < data.size.z; z++)
-                {
-                    data.terrain.Add(new TerrainEntry { type = data.baseMaterial, pos = new Int3(at, 0, z) });
-                }
                 data.size.x++;
             }
             else
             {
-                int at = (dir == 1) ? data.size.z : 0;
                 if (dir == 3) ShiftZ(data);
-
-                for (int x = 0; x < data.size.x; x++)
-                {
-                    data.terrain.Add(new TerrainEntry { type = data.baseMaterial, pos = new Int3(x, 0, at) });
-                }
                 data.size.z++;
             }
+        }
+
+        // ---------- 整体变换（都是对称操作，不影响可玩性） ----------
+        // 沿 X 轴对称翻转（以 X 轴为镜面）：z → sz-1-z，尺寸不变；朝向里 ±Z 互换
+        // 沿 Z 轴对称翻转（以 Z 轴为镜面）：x → sx-1-x，尺寸不变；朝向里 ±X 互换
+        // 顺时针 / 逆时针 90°：长宽互换；位置与朝向一起转
+        // 朝向映射表 = dirMap[旧朝向] → 新朝向（0=+X 1=+Z 2=-X 3=-Z）
+
+        public static void MirrorXAxis(LevelData data)
+        {
+            int sz = data.size.z;
+            ApplyTransform(data, data.size.x, sz,
+                p => new Int3(p.x, p.y, sz - 1 - p.z),
+                new[] { 0, 3, 2, 1 });
+        }
+
+        public static void MirrorZAxis(LevelData data)
+        {
+            int sx = data.size.x;
+            ApplyTransform(data, sx, data.size.z,
+                p => new Int3(sx - 1 - p.x, p.y, p.z),
+                new[] { 2, 1, 0, 3 });
+        }
+
+        public static void RotateCW(LevelData data)
+        {
+            int sx = data.size.x;
+            int sz = data.size.z;
+            ApplyTransform(data, sz, sx,
+                p => new Int3(p.z, p.y, sx - 1 - p.x),
+                new[] { 3, 0, 1, 2 });
+        }
+
+        public static void RotateCCW(LevelData data)
+        {
+            int sx = data.size.x;
+            int sz = data.size.z;
+            ApplyTransform(data, sz, sx,
+                p => new Int3(sz - 1 - p.z, p.y, p.x),
+                new[] { 1, 2, 3, 0 });
+        }
+
+        // 统一做：位置映射 + 朝向映射 + 尺寸更新（地形/物件/标记一起搬，斜坡朝向跟着转）
+        static void ApplyTransform(LevelData data, int newSx, int newSz, System.Func<Int3, Int3> mapPos, int[] dirMap)
+        {
+            for (int i = 0; i < data.terrain.Count; i++)
+            {
+                var t = data.terrain[i];
+                t.pos = mapPos(t.pos);
+                if (t.slope && t.dir >= 0 && t.dir < 4) t.dir = dirMap[t.dir];
+            }
+            for (int i = 0; i < data.objects.Count; i++)
+            {
+                var o = data.objects[i];
+                o.pos = mapPos(o.pos);
+                if (o.dir >= 0 && o.dir < 4) o.dir = dirMap[o.dir];
+            }
+            for (int i = 0; i < data.markers.Count; i++)
+            {
+                var m = data.markers[i];
+                m.pos = mapPos(m.pos);   // 标记没有朝向
+            }
+
+            data.size = new Int3(newSx, data.size.y, newSz);
+            CropOutOfBounds(data);       // 兜底（变换后本不该越界）
         }
 
         // 删掉指定边的一列 / 一行（dir 同 AddLine）

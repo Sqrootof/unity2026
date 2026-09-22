@@ -20,6 +20,7 @@ namespace Sokoban3D.Framework
         Button _undoBtn;
         RectTransform _hintPanel;
         TMP_Text _projLabelLevel, _projLabelMenu;
+        TMP_Text _winLabelMenu;
 
         RectTransform _resultPanel;
         TMP_Text _resultMain, _resultScore;
@@ -34,7 +35,7 @@ namespace Sokoban3D.Framework
 
         // 键位介绍面板
         const float HintPad = 12f;      // 面板内边距
-        const float HintLineH = 30f;    // 每行高
+        const float HintLineH = 26f;    // 每行高（24 号字的实际行高约 29 → 原来 30 会在底部留白）
         const float HintKeyW = 110f;    // 按键列宽
         const float HintFuncW = 150f;   // 功能列宽
         const float HintColGap = 12f;   // 两列间距
@@ -45,10 +46,12 @@ namespace Sokoban3D.Framework
             "W A S D|移动",
             "Q E|旋转视角",
             "滚轮|缩放",
-            "Tab|切换投影",
+            "Tab|切换投影方式",
             "F|切换角色",
-            "左键|寻路/切换角色",
-            "Shift|显示可达",
+            "左键|切换角色",
+            "左键|自动寻路至可",
+            "|往返点位",
+            "Shift|显示可达点位",
             "R|撤销",
             "P|重置",
             "Esc|返回主菜单",
@@ -77,6 +80,10 @@ namespace Sokoban3D.Framework
             string proj = manager.IsOrthographic ? "投影：正交" : "投影：透视";
             if (_projLabelLevel != null && _projLabelLevel.text != proj) _projLabelLevel.text = proj;
             if (_projLabelMenu != null && _projLabelMenu.text != proj) _projLabelMenu.text = proj;
+
+            // 窗口模式按钮文字 = 当前模式
+            string win = manager.IsFullscreenWindow ? "全屏窗口" : "自由窗口";
+            if (_winLabelMenu != null && _winLabelMenu.text != win) _winLabelMenu.text = win;
 
             if (menu)
             {
@@ -135,7 +142,7 @@ namespace Sokoban3D.Framework
             if (manager == null) return;
             if (TMP_Settings.defaultFontAsset == null)
             {
-                Debug.LogWarning("[LevelHud] 未导入 TMP Essential Resources（Window > TextMeshPro > Import TMP Essential Resources）");
+// [已注释]                 Debug.LogWarning("[LevelHud] 未导入 TMP Essential Resources（Window > TextMeshPro > Import TMP Essential Resources）");
             }
 
             var cgo = new GameObject("LevelHudCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -160,14 +167,18 @@ namespace Sokoban3D.Framework
             _steps = MakeText(_levelGroup.transform, new Vector2(Margin, -Margin - 44f), 400f, 30f, 24f, TextAlignmentOptions.Left);
             _progress = MakeText(_levelGroup.transform, new Vector2(Margin, -Margin - 80f), 400f, 30f, 24f, TextAlignmentOptions.Left);
 
-            // 右上按钮，从右往左：投影 / 键位介绍 / 返回主菜单 / 重置 / 撤销
+            // 右上按钮（**从左往右**：撤销 / 重置 / 顺时针90° / 逆时针90° / 重置视角 / 投影 / 键位介绍 / 返回主菜单）
+            // RightX(n) 是从右边缘往左数，所以这里的索引要倒着写。
             float y = -Margin;
-            MakeButton(_levelGroup.transform, new Vector2(RightX(0), y), "键位介绍", ToggleHints);
-            var bProj = MakeButton(_levelGroup.transform, new Vector2(RightX(1), y), "投影：透视", OnToggleProjection);
+            _undoBtn = MakeButton(_levelGroup.transform, new Vector2(RightX(7), y), "撤销", OnUndo);
+            MakeButton(_levelGroup.transform, new Vector2(RightX(6), y), "重置", OnReset);
+            MakeButton(_levelGroup.transform, new Vector2(RightX(5), y), "顺时针90°", () => RotateCamera(-1));
+            MakeButton(_levelGroup.transform, new Vector2(RightX(4), y), "逆时针90°", () => RotateCamera(+1));
+            MakeButton(_levelGroup.transform, new Vector2(RightX(3), y), "重置视角", OnResetView);
+            var bProj = MakeButton(_levelGroup.transform, new Vector2(RightX(2), y), "投影：透视", OnToggleProjection);
             _projLabelLevel = bProj.GetComponentInChildren<TMP_Text>();
-            MakeButton(_levelGroup.transform, new Vector2(RightX(2), y), "返回主菜单", OnBackToMenu);
-            MakeButton(_levelGroup.transform, new Vector2(RightX(3), y), "重置", OnReset);
-            _undoBtn = MakeButton(_levelGroup.transform, new Vector2(RightX(4), y), "撤销", OnUndo);
+            MakeButton(_levelGroup.transform, new Vector2(RightX(1), y), "键位介绍", ToggleHints);
+            MakeButton(_levelGroup.transform, new Vector2(RightX(0), y), "返回主菜单", OnBackToMenu);
 
             // 键位面板：左列=按键，右列=功能（在按钮下方）
             int rows = HintRows.Length;
@@ -199,10 +210,13 @@ namespace Sokoban3D.Framework
             _menuTitle.text = "推箱子";
             _menuSub = MakeText(_menuGroup.transform, new Vector2(Margin, -Margin - 72f), 800f, 30f, 24f, TextAlignmentOptions.Left);
 
+            // 从右往左：退出游戏 / 窗口模式 / 投影 / 重置视角
             MakeButton(_menuGroup.transform, new Vector2(RightX(0), -Margin), "退出游戏", OnQuit);
-            var mProj = MakeButton(_menuGroup.transform, new Vector2(RightX(1), -Margin), "投影：透视", OnToggleProjection);
+            var mWin = MakeButton(_menuGroup.transform, new Vector2(RightX(1), -Margin), "全屏窗口", OnToggleWindowMode);
+            _winLabelMenu = mWin.GetComponentInChildren<TMP_Text>();
+            var mProj = MakeButton(_menuGroup.transform, new Vector2(RightX(2), -Margin), "投影：透视", OnToggleProjection);
             _projLabelMenu = mProj.GetComponentInChildren<TMP_Text>();
-            MakeButton(_menuGroup.transform, new Vector2(RightX(2), -Margin), "重置视角", OnResetView);
+            MakeButton(_menuGroup.transform, new Vector2(RightX(3), -Margin), "重置视角", OnResetView);
 
             _menuGroup.SetActive(false);
         }
@@ -351,6 +365,13 @@ namespace Sokoban3D.Framework
             t.text = sb.ToString();
             t.fontSize = 24f;
             t.alignment = TextAlignmentOptions.TopLeft;
+
+            // 让"实际行距"正好等于 HintLineH：TMP 默认行距 = 字体自身行高（≈1.25×字号 ≈ 30），
+            // 与 26 不一致时要么底部留白、要么溢出。这里按字体度量把差值补进 lineSpacing。
+            var fa = t.font;   // TMP_Text 上字体属性叫 font（类型是 TMP_FontAsset）
+            var fi = fa != null ? fa.faceInfo : default;
+            float fontLine = (fi.pointSize > 0) ? fi.lineHeight / fi.pointSize * t.fontSize : HintLineH;
+            t.lineSpacing = HintLineH - fontLine;
             t.color = Color.white;
             t.enableWordWrapping = false;
             return t;
@@ -393,6 +414,18 @@ namespace Sokoban3D.Framework
         void OnResetView()
         {
             if (manager != null) manager.ResetCameraView();
+        }
+
+        // 顺时针 / 逆时针 90°（+1 / -1）
+        void RotateCamera(int dir)
+        {
+            if (manager != null) manager.RotateCameraStep(dir);
+        }
+
+        // 全屏窗口 ↔ 自由窗口（可拉伸，最小 480x270）
+        void OnToggleWindowMode()
+        {
+            if (manager != null) manager.ToggleWindowMode();
         }
 
         void OnNextLevel()
