@@ -737,7 +737,25 @@ PlayerSettings:
   webGLMemoryGeometricGrowthStep: 0.2
   webGLMemoryGeometricGrowthCap: 96
   webGLPowerPreference: 2
-  scriptingDefineSymbols: {}
+  scriptingDefineSymbols:
+    Android: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    EmbeddedLinux: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    GameCoreScarlett: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    GameCoreXboxOne: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    LinuxHeadlessSimulation: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    Nintendo Switch: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    PS4: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    PS5: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    QNX: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    Server: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    Stadia: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    Standalone: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    VisionOS: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    WebGL: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    Windows Store Apps: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    XboxOne: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    iPhone: UNITY_MCP_READY;UNITY_MCP_DEPS_54
+    tvOS: UNITY_MCP_READY;UNITY_MCP_DEPS_54
   additionalCompilerArguments: {}
   platformArchitecture: {}
   scriptingBackend: {}

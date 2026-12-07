@@ -1,0 +1,11 @@
+{
+  "mcp": {
+    "servers": {
+      "ai-game-developer": {
+        "type": "remote",
+        "url": "http://127.0.0.1:29314/mcp",
+        "enabled": true
+      }
+    }
+  }
+}
